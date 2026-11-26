@@ -40,6 +40,25 @@ def view(obj_path: Path = typer.Argument("assets/cube.obj", help="OBJ mesh to re
 
 
 @app.command()
+def profile(
+    obj_path: Path = typer.Argument(..., help="OBJ mesh to render."),
+    res: int = typer.Option(1024, min=1, help="Bake resolution (texels per side)."),
+    width: int = typer.Option(1920, min=1, help="Render width."),
+    height: int = typer.Option(1080, min=1, help="Render height."),
+    frames: int = typer.Option(100, min=1, help="Timed frames per stage and view."),
+    warmup: int = typer.Option(10, min=0, help="Untimed frames before each measurement."),
+    views: int = typer.Option(4, min=1, help="Camera yaws around the orbit to average over."),
+    steps: str = typer.Option("256", help="linearSteps value(s), comma separated (e.g. 64,256)."),
+    csv: Path | None = typer.Option(None, help="Also write the raw timings to this CSV file."),
+):
+    """Time each stage of the relief fragment shader (shaders/gfx.slang) on the GPU."""
+    from .gfx.profile import profile as run
+
+    steps_list = [int(s) for s in steps.split(",") if s.strip()]
+    typer.echo(run(obj_path, res, width, height, frames, warmup, views, steps_list, csv))
+
+
+@app.command()
 def bake(
     mesh_path: Path = typer.Argument(..., help="Mesh to bake (OBJ etc.)."),
     out_dir: Path = typer.Option("bake_out", help="Directory for the PNG files."),

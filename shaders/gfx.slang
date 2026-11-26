@@ -27,6 +27,31 @@ Texture2DArray<float4> depthMaps;
 Texture2DArray<float4> colorMaps;
 Texture2DArray<float4> normalMaps;
 
+// Profiling (src/nrelief/gfx/profile.py). The relief path stops after stage `profileStage`
+// (0 box, 1 linear search, 2 refine, 3 bestLayer, 4 sampleHit, >= 5 full shading) and outputs
+// something that depends on that stage's result, so the work is not optimized away. When
+// `profileCounters` != 0, per-fragment work counts are accumulated into `stats` (see STAT_*).
+int profileStage;
+int profileCounters;
+RWStructuredBuffer<uint> stats;
+
+static const int STAT_FRAGMENTS = 0;      // relief fragments shaded
+static const int STAT_BOX_MISS = 1;       // ray missed the box
+static const int STAT_LINEAR_CALLS = 2;   // insideSolid calls in the uniform search
+static const int STAT_REFINE_CALLS = 3;   // insideSolid calls in the bisection
+static const int STAT_MARCH_MISS = 4;     // uniform search found no hit
+static const int STAT_LAYER_FAIL = 5;     // bestLayer returned -1
+static const int STAT_SAMPLE_HITS = 6;    // sampleHit calls
+static const int STAT_SAMPLE_TEXELS = 7;  // texels accepted by the bilinear blend (color+normal loads each)
+static const int STAT_SAMPLE_FALLBACK = 8; // sampleHit used the nearest-texel fallback
+static const int STAT_COUNT = 9;
+
+void count(int slot, uint n)
+{
+    if (profileCounters != 0)
+        InterlockedAdd(stats[slot], n);
+}
+
 static const int HITS = 4;
 static const int REFINE_STEPS = 10;               // bisections after the uniform search
 static const float DEPTH_TOLERANCE_TEXELS = 4.0;  // depth gap, in texel widths, still taken as the same surface
@@ -98,10 +123,13 @@ bool marchLinear(float3 origin, float3 dir, float tStart, float tEnd, out float 
         float t = tStart + dt * float(i);
         if (insideSolid(origin + dir * t))
         {
+            count(STAT_LINEAR_CALLS, uint(i + 1));
             // At i == 0 the ray starts inside (camera inside the solid): nothing to refine.
             float lo = (i == 0) ? t : prevT;
             float hi = t;
-            for (int k = 0; k < REFINE_STEPS; k++)
+            int refineSteps = profileStage >= 2 ? REFINE_STEPS : 0;
+            count(STAT_REFINE_CALLS, uint(refineSteps));
+            for (int k = 0; k < refineSteps; k++)
             {
                 float mid = 0.5 * (lo + hi);
                 if (insideSolid(origin + dir * mid))
@@ -114,6 +142,8 @@ bool marchLinear(float3 origin, float3 dir, float tStart, float tEnd, out float 
         }
         prevT = t;
     }
+    count(STAT_LINEAR_CALLS, uint(steps + 1));
+    count(STAT_MARCH_MISS, 1);
     hitT = tEnd;
     return false;
 }
@@ -160,6 +190,7 @@ void sampleHit(int layer, float3 q, out float3 albedo, out float3 nrm)
     float3 c = float3(0.0);
     float3 n = float3(0.0);
     float total = 0.0;
+    uint accepted = 0;
     for (int j = 0; j < 4; j++)
     {
         int2 o = int2(j & 1, j >> 1);
@@ -171,7 +202,11 @@ void sampleHit(int layer, float3 q, out float3 albedo, out float3 nrm)
         c += wt * colorMaps.Load(int4(p, layer, 0)).rgb;
         n += wt * (normalMaps.Load(int4(p, layer, 0)).rgb * 2.0 - 1.0);
         total += wt;
+        accepted++;
     }
+    count(STAT_SAMPLE_HITS, 1);
+    count(STAT_SAMPLE_TEXELS, accepted);
+    count(STAT_SAMPLE_FALLBACK, total > 0.0 ? 0 : 1);
     if (total > 0.0)
     {
         albedo = c / total;
@@ -209,8 +244,18 @@ PSOut fragmentMain(VSOut data)
         float2 tt = intersectBox(camPos, dir);
         float tStart = max(tt.x, 0.0);
         float tEnd = tt.y;
+        count(STAT_FRAGMENTS, 1);
         if (tEnd < tStart)
+        {
+            count(STAT_BOX_MISS, 1);
             discard;
+        }
+        o.depth = data.clip.z; // used by the profiling early-outs below
+        if (profileStage == 0)
+        {
+            o.color = float4(tStart, tEnd, 0.0, 1.0);
+            return o;
+        }
 
         // Same ray in box-normalized space: q(t) = q0 + dq * t, with the same t as in object space.
         float3 extent = max(boxMax - boxMin, float3(1e-9));
@@ -220,14 +265,32 @@ PSOut fragmentMain(VSOut data)
         float hitT;
         if (!marchLinear(q0, dq, tStart, tEnd, hitT))
             discard;
+        if (profileStage <= 2) // 1: linear search only, 2: + refine (handled in marchLinear)
+        {
+            o.color = float4(hitT, 0.0, 0.0, 1.0);
+            return o;
+        }
 
         float3 q = saturate(q0 + dq * hitT);
         int layer = bestLayer(q);
         if (layer < 0)
+        {
+            count(STAT_LAYER_FAIL, 1);
             discard;
+        }
+        if (profileStage == 3)
+        {
+            o.color = float4(float(layer) / 12.0, 0.0, 0.0, 1.0);
+            return o;
+        }
 
         float3 albedo, nObj;
         sampleHit(layer, q, albedo, nObj);
+        if (profileStage == 4)
+        {
+            o.color = float4(albedo + nObj, 1.0);
+            return o;
+        }
 
         // Same Lambert diffuse + ambient as Standard.
         float3 n = normalize(mul((float3x3)normal, nObj));
