@@ -10,7 +10,7 @@ app = typer.Typer(
 
 @app.command()
 def train(
-    out: Path = typer.Option("checkpoint.pt", help="Where to save the checkpoint."),
+    out: Path = typer.Option("out/model/checkpoint.pt", help="Where to save the checkpoint."),
     epochs: int = typer.Option(1, min=1, help="Number of training epochs."),
     lr: float = typer.Option(1e-3, help="Learning rate."),
 ):
@@ -22,8 +22,8 @@ def train(
 
 @app.command()
 def export(
-    checkpoint: Path = typer.Option("checkpoint.pt", help="Checkpoint to export."),
-    out_dir: Path = typer.Option(".", help="Directory for weights.bin and meta.json."),
+    checkpoint: Path = typer.Option("out/model/checkpoint.pt", help="Checkpoint to export."),
+    out_dir: Path = typer.Option("out/model", help="Directory for weights.bin and meta.json."),
 ):
     """Export checkpoint weights to weights.bin and meta.json."""
     from .network.export import export as run
@@ -49,7 +49,9 @@ def profile(
     warmup: int = typer.Option(10, min=0, help="Untimed frames before each measurement."),
     views: int = typer.Option(4, min=1, help="Camera yaws around the orbit to average over."),
     steps: str = typer.Option("256", help="linearSteps value(s), comma separated (e.g. 64,256)."),
-    csv: Path | None = typer.Option(None, help="Also write the raw timings to this CSV file."),
+    csv: Path | None = typer.Option(
+        None, help="Also write the raw timings to this CSV file (e.g. out/profile/result.csv)."
+    ),
 ):
     """Time each stage of the relief fragment shader (shaders/gfx.slang) on the GPU."""
     from .gfx.profile import profile as run
@@ -61,7 +63,7 @@ def profile(
 @app.command()
 def bake(
     mesh_path: Path = typer.Argument(..., help="Mesh to bake (OBJ etc.)."),
-    out_dir: Path = typer.Option("bake_out", help="Directory for the PNG files."),
+    out_dir: Path = typer.Option("out/bake", help="Directory for the PNG files."),
     res: int = typer.Option(64, min=1, help="Texels per side."),
     max_hits: int = typer.Option(4, min=1, max=4),
 ):

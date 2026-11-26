@@ -15,5 +15,5 @@ docs/slangpy-api/
 # Local assets
 assets/
 
-
-bake_out
+# Generated outputs: out/model (checkpoint, weights), out/bake (PNGs), out/profile (CSVs)
+out/

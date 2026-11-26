@@ -189,6 +189,7 @@ def profile(
         out += _format_table(steps, views, rows, counters, header) + [""]
 
     if csv_path is not None:
+        Path(csv_path).parent.mkdir(parents=True, exist_ok=True)
         with open(csv_path, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["steps", "view", "stage", "median_ms", "p10_ms", "p90_ms"])

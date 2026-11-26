@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import torch
 
 from .net import Net
@@ -10,7 +12,7 @@ def make_dataset():
     return x, y
 
 
-def train(out="checkpoint.pt", epochs=1, lr=1e-3):
+def train(out="out/model/checkpoint.pt", epochs=1, lr=1e-3):
     model = Net()
     x, y = make_dataset()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
@@ -20,4 +22,5 @@ def train(out="checkpoint.pt", epochs=1, lr=1e-3):
         opt.zero_grad()
         loss.backward()
         opt.step()
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
     torch.save({"sizes": model.sizes, "state": model.state_dict()}, out)

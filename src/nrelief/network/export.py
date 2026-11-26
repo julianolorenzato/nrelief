@@ -4,7 +4,7 @@ from pathlib import Path
 import torch
 
 
-def export(checkpoint="checkpoint.pt", out_dir="."):
+def export(checkpoint="out/model/checkpoint.pt", out_dir="out/model"):
     """Flatten each Linear as [weights (out x in, row-major), bias] into weights.bin."""
     ckpt = torch.load(checkpoint)
     state = ckpt["state"]
@@ -13,5 +13,6 @@ def export(checkpoint="checkpoint.pt", out_dir="."):
         chunks.append(state[name].flatten().float())
     flat = torch.cat(chunks).numpy()
     out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
     flat.tofile(out / "weights.bin")
     (out / "meta.json").write_text(json.dumps({"sizes": list(ckpt["sizes"])}))
