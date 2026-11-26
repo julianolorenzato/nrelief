@@ -95,7 +95,3 @@ def bake(
                     o3d.io.write_image(path, o3d.geometry.Image(img))
                     saved += 1
     typer.echo(f"saved {saved} images to {out_dir}")
-
-
-def main():
-    app()
