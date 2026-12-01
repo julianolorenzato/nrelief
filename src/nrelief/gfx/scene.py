@@ -19,7 +19,7 @@ RELIEF_HITS = 4
 COLOR_FORMAT = spy.Format.bgra8_unorm_srgb
 DEPTH_STENCIL_FORMAT = spy.Format.d32_float_s8_uint
 PROFILE_FULL = 99  # profileStage value that runs the whole relief shader
-STAT_COUNT = 9  # must match STAT_COUNT in shaders/gfx.slang
+STAT_COUNT = 9  # must match STAT_COUNT in shaders/relief.slang
 
 
 class RenderMode(Enum):
@@ -50,6 +50,64 @@ def box_vertices(lo, hi) -> np.ndarray:
     return np.ascontiguousarray(np.hstack([c[idx], np.zeros((36, 5), np.float32)]))
 
 
+def create_relief_textures(
+    device: spy.Device, relief_data: list[dict]
+) -> tuple[spy.Texture, spy.Texture, spy.Texture]:
+    """Upload a bake (bake.core.bake / load_bake) as the depth, color and normal texture arrays
+    the relief shaders read (see shaders/relief.slang and gfx.slang)."""
+    depth0 = relief_data[0]["depth"]
+    resolution = depth0.shape[0]
+    if depth0.shape[2] != RELIEF_HITS:
+        raise ValueError(
+            f"bake has {depth0.shape[2]} hits per texel, the shader needs {RELIEF_HITS}: "
+            f"re-bake with --max-hits {RELIEF_HITS}"
+        )
+
+    depth_maps = device.create_texture(
+        type=spy.TextureType.texture_2d_array,
+        format=spy.Format.rgba32_float,
+        height=resolution,
+        width=resolution,
+        array_length=3,
+        usage=spy.TextureUsage.shader_resource,
+    )
+    color_maps = device.create_texture(
+        type=spy.TextureType.texture_2d_array,
+        format=spy.Format.rgba8_unorm_srgb,
+        height=resolution,
+        width=resolution,
+        array_length=3 * RELIEF_HITS,
+        usage=spy.TextureUsage.shader_resource,
+    )
+    # Normais: dado linear, não sRGB.
+    normal_maps = device.create_texture(
+        type=spy.TextureType.texture_2d_array,
+        format=spy.Format.rgba8_unorm,
+        height=resolution,
+        width=resolution,
+        array_length=3 * RELIEF_HITS,
+        usage=spy.TextureUsage.shader_resource,
+    )
+
+    for i in range(3):
+        depth_maps.copy_from_numpy(relief_data[i]["depth"], layer=i)
+
+        # Albedo (res, res, max_hits, 4): uma camada do array por (eixo, hit).
+        albedo = relief_data[i]["albedo"]
+        if albedo is not None:
+            for k in range(albedo.shape[2]):
+                color_maps.copy_from_numpy(
+                    np.ascontiguousarray(albedo[:, :, k]), layer=i * RELIEF_HITS + k
+                )
+
+        normal = relief_data[i]["normal"]
+        for k in range(normal.shape[2]):
+            normal_maps.copy_from_numpy(
+                np.ascontiguousarray(normal[:, :, k]), layer=i * RELIEF_HITS + k
+            )
+    return depth_maps, color_maps, normal_maps
+
+
 class ReliefScene:
     """Device-side state shared by the viewer and the profiler: mesh and box buffers, baked
     relief textures, pipelines, and the shader parameter binding."""
@@ -72,57 +130,9 @@ class ReliefScene:
         mesh = Mesh(obj_path)
         if relief_data is None:
             relief_data = bake(mesh=mesh, max_hits=RELIEF_HITS, resolution=resolution)
-        depth0 = relief_data[0]["depth"]
-        resolution = depth0.shape[0]
-        if depth0.shape[2] != RELIEF_HITS:
-            raise ValueError(
-                f"bake has {depth0.shape[2]} hits per texel, the shader needs {RELIEF_HITS}: "
-                f"re-bake with --max-hits {RELIEF_HITS}"
-            )
-        relief_textures_data = relief_data
-
-        self.depth_maps: spy.Texture = device.create_texture(
-            type=spy.TextureType.texture_2d_array,
-            format=spy.Format.rgba32_float,
-            height=resolution,
-            width=resolution,
-            array_length=3,
-            usage=spy.TextureUsage.shader_resource,
+        self.depth_maps, self.color_maps, self.normal_maps = create_relief_textures(
+            device, relief_data
         )
-        self.color_maps: spy.Texture = device.create_texture(
-            type=spy.TextureType.texture_2d_array,
-            format=spy.Format.rgba8_unorm_srgb,
-            height=resolution,
-            width=resolution,
-            array_length=3 * RELIEF_HITS,
-            usage=spy.TextureUsage.shader_resource,
-        )
-        # Normais: dado linear, não sRGB.
-        self.normal_maps: spy.Texture = device.create_texture(
-            type=spy.TextureType.texture_2d_array,
-            format=spy.Format.rgba8_unorm,
-            height=resolution,
-            width=resolution,
-            array_length=3 * RELIEF_HITS,
-            usage=spy.TextureUsage.shader_resource,
-        )
-
-        for i in range(3):
-            self.depth_maps.copy_from_numpy(relief_textures_data[i]["depth"], layer=i)
-
-            # Albedo (res, res, max_hits, 4): uma camada do array por (eixo, hit).
-            albedo = relief_textures_data[i]["albedo"]
-            if albedo is not None:
-                for k in range(albedo.shape[2]):
-                    self.color_maps.copy_from_numpy(
-                        np.ascontiguousarray(albedo[:, :, k]), layer=i * RELIEF_HITS + k
-                    )
-
-            normal = relief_textures_data[i]["normal"]
-            for k in range(normal.shape[2]):
-                self.normal_maps.copy_from_numpy(
-                    np.ascontiguousarray(normal[:, :, k]), layer=i * RELIEF_HITS + k
-                )
 
         # Vertices stay in object space (the mesh's own coordinates); model places the object in
         # the world. Identity for now: object space == world space.

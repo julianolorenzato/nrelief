@@ -32,7 +32,7 @@ STAGES = [
     (PROFILE_FULL, "shading + depth"),
 ]
 
-# Indices into the stats buffer; must match STAT_* in gfx.slang.
+# Indices into the stats buffer; must match STAT_* in relief.slang.
 STAT_FRAGMENTS, STAT_BOX_MISS, STAT_LINEAR_CALLS, STAT_REFINE_CALLS, STAT_MARCH_MISS = range(5)
 STAT_LAYER_FAIL, STAT_SAMPLE_HITS, STAT_SAMPLE_TEXELS, STAT_SAMPLE_FALLBACK = range(5, 9)
 
