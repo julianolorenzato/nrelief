@@ -3,7 +3,7 @@ from pathlib import Path
 
 import slangpy as spy
 
-from .scene import COLOR_FORMAT, DEPTH_STENCIL_FORMAT, ReliefScene, RenderMode
+from ..gfx.scene import COLOR_FORMAT, DEPTH_STENCIL_FORMAT, ReliefScene, RenderMode
 
 TITLE = "Neural Relief Mapping"
 INITIAL_WIDTH = 800

@@ -1,11 +1,4 @@
-from pathlib import Path
+"""Internal rendering helpers (mesh loading, CPU bake, relief scene, camera).
 
-import slangpy as spy
-
-from .viewer import Viewer
-
-
-def run(obj_path: Path):
-    app = spy.App()
-    _ = Viewer(app, obj_path=obj_path)
-    app.run()
+Used by the command packages (bake, viewer, profiler); must not import from them.
+"""

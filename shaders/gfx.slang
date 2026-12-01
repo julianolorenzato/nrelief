@@ -27,7 +27,7 @@ Texture2DArray<float4> depthMaps;
 Texture2DArray<float4> colorMaps;
 Texture2DArray<float4> normalMaps;
 
-// Profiling (src/nrelief/gfx/profile.py). The relief path stops after stage `profileStage`
+// Profiling (src/nrelief/profiler/core.py). The relief path stops after stage `profileStage`
 // (0 box, 1 linear search, 2 refine, 3 bestLayer, 4 sampleHit, >= 5 full shading) and outputs
 // something that depends on that stage's result, so the work is not optimized away. When
 // `profileCounters` != 0, per-fragment work counts are accumulated into `stats` (see STAT_*).

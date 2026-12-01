@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import slangpy as spy
 
-from .scene import (
+from ..gfx.scene import (
     COLOR_FORMAT,
     DEPTH_STENCIL_FORMAT,
     PROFILE_FULL,
