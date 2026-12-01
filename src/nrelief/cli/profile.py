@@ -17,6 +17,7 @@ def profile(
     ),
 ):
     """Time each stage of the relief fragment shader (shaders/gfx.slang) on the GPU."""
-    from ..profiler import run
+    from ..profiler.core import profile as run_profile  # aliased: this function is `profile`
 
-    run(obj_path, res, width, height, frames, warmup, views, steps, csv)
+    steps_list = [int(s) for s in steps.split(",") if s.strip()]
+    typer.echo(run_profile(obj_path, res, width, height, frames, warmup, views, steps_list, csv))

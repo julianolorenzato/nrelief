@@ -7,7 +7,7 @@ import numpy as np
 import slangpy as spy
 from slangpy import math as sm
 
-from .bake import bake
+from ..bake.core import bake
 from .camera import OrbitCamera
 from .mesh import Mesh
 
@@ -62,7 +62,7 @@ class ReliefScene:
         color_format: spy.Format = COLOR_FORMAT,
         relief_data: list[dict] | None = None,
     ):
-        """`relief_data`: a pre-computed bake (gfx.bake.load_bake); if None, bake `obj_path` now
+        """`relief_data`: a pre-computed bake (bake.core.load_bake); if None, bake `obj_path` now
         at `resolution`."""
         self.device = device
         program = device.load_program(

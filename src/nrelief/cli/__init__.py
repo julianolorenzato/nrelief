@@ -1,10 +1,9 @@
-"""Command-line interface: one module per command, each forwarding to its package's `run`."""
+"""Command-line interface: one module per command or command group; _utils.py holds helpers."""
 
 import typer
 
-from .bake import bake
+from . import art, net
 from .profile import profile
-from .train import train
 from .view import view
 
 app = typer.Typer(
@@ -12,5 +11,7 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
-for command in (train, view, profile, bake):
+app.add_typer(art.app, name="art")
+app.add_typer(net.app, name="net")
+for command in (view, profile):
     app.command()(command)

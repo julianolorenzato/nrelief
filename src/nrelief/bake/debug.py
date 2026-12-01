@@ -1,27 +1,18 @@
+"""Debug output: save baked layers as images to inspect them. Nothing reads these back."""
+
 from pathlib import Path
 
 import numpy as np
 import open3d as o3d
 
-from ..gfx.bake import bake, save_bake
-from ..gfx.mesh import Mesh
-from ..paths import bake_cache
 
-
-def bake_to_png(
-    mesh_path: Path, out_dir: Path, resolution: int, max_hits: int
-) -> tuple[int, Path]:
-    """Bake `mesh_path`, save the full-precision cache loaded by `nrelief view` and one PNG per
-    axis and layer; return the number of images saved and the cache path.
+def export_png(layers, out_dir: Path) -> int:
+    """Save one PNG per axis and layer of a bake (bake.core.bake); return how many were saved.
 
     depth_axis{a}_hit{k}.png is 16-bit; albedo/normal_axis{a}_hit{k}.png are RGBA 8-bit.
+    Lossy (quantized depth and normals): the .npz cache is the real output.
     """
-    layers = bake(Mesh(mesh_path), resolution=resolution, max_hits=max_hits)
-
     out_dir.mkdir(parents=True, exist_ok=True)
-    cache = bake_cache(out_dir, mesh_path)
-    save_bake(layers, cache)
-
     saved = 0
     for axis, maps in enumerate(layers):
         depth = maps["depth"]
@@ -39,4 +30,4 @@ def bake_to_png(
                     img = np.ascontiguousarray(maps[name][:, :, k])
                     o3d.io.write_image(path, o3d.geometry.Image(img))
                     saved += 1
-    return saved, cache
+    return saved

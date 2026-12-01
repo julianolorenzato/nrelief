@@ -1,7 +1,7 @@
 import numba as nb
 import numpy as np
 
-from .mesh import Mesh
+from ..gfx.mesh import Mesh
 
 
 # Hits mais próximos que isso, em fração da espessura da caixa, são a mesma superfície

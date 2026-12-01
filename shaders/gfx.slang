@@ -3,7 +3,7 @@ import definitions;
 // Both modes draw geometry in object space (the mesh's own coordinates); `model` maps it to world.
 //   Standard: the mesh itself.
 //   Relief:   the mesh bounding box [boxMin, boxMax]; per fragment the view ray is marched through
-//             it looking for the solid described by the baked depth layers (src/nrelief/gfx/bake.py).
+//             it looking for the solid described by the baked depth layers (src/nrelief/bake/core.py).
 float4x4 model;
 float4x4 view;
 float4x4 proj;
