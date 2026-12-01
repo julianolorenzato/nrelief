@@ -60,14 +60,26 @@ class ReliefScene:
         obj_path: Path,
         resolution: int = RELIEF_RESOLUTION,
         color_format: spy.Format = COLOR_FORMAT,
+        relief_data: list[dict] | None = None,
     ):
+        """`relief_data`: a pre-computed bake (gfx.bake.load_bake); if None, bake `obj_path` now
+        at `resolution`."""
         self.device = device
         program = device.load_program(
             str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", "fragmentMain"]
         )
 
         mesh = Mesh(obj_path)
-        relief_textures_data = bake(mesh=mesh, max_hits=RELIEF_HITS, resolution=resolution)
+        if relief_data is None:
+            relief_data = bake(mesh=mesh, max_hits=RELIEF_HITS, resolution=resolution)
+        depth0 = relief_data[0]["depth"]
+        resolution = depth0.shape[0]
+        if depth0.shape[2] != RELIEF_HITS:
+            raise ValueError(
+                f"bake has {depth0.shape[2]} hits per texel, the shader needs {RELIEF_HITS}: "
+                f"re-bake with --max-hits {RELIEF_HITS}"
+            )
+        relief_textures_data = relief_data
 
         self.depth_maps: spy.Texture = device.create_texture(
             type=spy.TextureType.texture_2d_array,

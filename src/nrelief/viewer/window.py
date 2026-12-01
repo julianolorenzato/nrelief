@@ -19,7 +19,7 @@ class DragState:
 
 
 class Viewer(spy.AppWindow):
-    def __init__(self, app, obj_path: Path):
+    def __init__(self, app, obj_path: Path, relief_data: list[dict]):
         super().__init__(
             app,
             width=INITIAL_WIDTH,
@@ -29,7 +29,9 @@ class Viewer(spy.AppWindow):
         )
 
         self.rmode: RenderMode = RenderMode.STANDARD
-        self.scene = ReliefScene(self.device, obj_path, color_format=COLOR_FORMAT)
+        self.scene = ReliefScene(
+            self.device, obj_path, color_format=COLOR_FORMAT, relief_data=relief_data
+        )
         self.camera = self.scene.make_camera()
         self.drag = DragState()
 
