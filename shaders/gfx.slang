@@ -2,8 +2,6 @@ import definitions;
 import relief;
 import neural;
 
-import slang.neural;
-
 // Both modes draw geometry in object space (the mesh's own coordinates); `model` maps it to world.
 //   Standard: the mesh itself.
 //   Relief:   the mesh bounding box [boxMin, boxMax]; per fragment the view ray is marched through

@@ -61,7 +61,7 @@ def evaluate(model: Net, val: dict, resolution: int, batch: int) -> dict:
         both = pred_hit & true_hit
         errs.append(((torch.sigmoid(out[:, 1]) - b["t"]).abs() * b["seg"])[both])
     model.train()
-    texels = torch.cat(errs).numpy() * resolution
+    texels = torch.cat(errs).cpu().numpy() * resolution
     med, p95 = (np.percentile(texels, [50, 95]) if texels.size else (np.nan, np.nan))
     return {"hit_accuracy": correct / n, "texel_err_median": float(med), "texel_err_p95": float(p95)}
 

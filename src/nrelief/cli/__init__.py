@@ -2,7 +2,7 @@
 
 import typer
 
-from . import art, net
+from . import art, live, net
 from .profile import profile
 from .view import view
 
@@ -13,5 +13,6 @@ app = typer.Typer(
 
 app.add_typer(art.app, name="art")
 app.add_typer(net.app, name="net")
+app.add_typer(live.app, name="live")
 for command in (view, profile):
     app.command()(command)
