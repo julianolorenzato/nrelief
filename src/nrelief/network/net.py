@@ -1,8 +1,8 @@
 """Neural relief search: ray (box entry point, direction) -> (hit logit, t).
 
 The same network runs in the fragment shader (shaders/neuralshading.slang, `netEval`): any change
-to the encoding or the layer layout here must be mirrored there. Its sizes are the shader's
-constants (NET_FREQS, NET_HIDDEN, NET_DEPTH).
+to the encoding or the layer layout here must be mirrored there. Its sizes are one of
+netsizes.NET_SIZES, each a `MLP<FREQS, HIDDEN, DEPTH>` typealias in the shader.
 """
 
 import math

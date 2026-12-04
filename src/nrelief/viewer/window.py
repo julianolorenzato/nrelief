@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -11,7 +12,7 @@ from slangpy import math as sm
 from ..bake.core import bake
 from ..gfx.camera import OrbitCamera
 from ..gfx.mesh import Mesh
-from ..infra import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR
+from ..infra import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
 
 TITLE = "Neural Relief Mapping"
 INITIAL_WIDTH = 800
@@ -21,6 +22,13 @@ DEPTH_STENCIL_FORMAT = spy.Format.d32_float_s8_uint
 RELIEF_HITS = 4
 RELIEF_LINEAR_STEPS = 256
 RELIEF_RESOLUTION = 1024
+# Weight of the newest frame in the averaged times shown in the overlay: smooths the jitter of
+# single frames while still following a mode change within a few dozen frames.
+FRAME_TIME_SMOOTHING = 0.05
+# GPU timestamps are read this many frames after they were written, so reading them never waits
+# for the GPU (it runs at most a few frames behind the CPU).
+GPU_TIMER_FRAMES = 8
+MODE_LABELS = {"RELIEF": "Relief", "STANDARD": "Standard", "NEURAL": "Neural", "HYBRID": "Hybrid"}
 
 
 class RenderMode(Enum):
@@ -28,6 +36,7 @@ class RenderMode(Enum):
     RELIEF = 0
     STANDARD = 1
     NEURAL = 2
+    HYBRID = 3
 
 
 @dataclass
@@ -109,13 +118,31 @@ class Viewer(spy.AppWindow):
         self.drag = DragState()
         self._ready = False
 
+        # Overlay: render mode, GPU time of the draw, and frames per second.
+        # The FPS can be capped by the display: vsync is off, but while the window is visible the
+        # Windows compositor (D3D12, no tearing) still paces presents to the monitor's refresh,
+        # so every mode that fits in one refresh showed the same FPS (122 on a 120 Hz screen).
+        # The GPU time (timestamps around the render pass) is what tells the modes apart.
+        stats = spy.ui.Window(
+            self.screen, "Stats", position=spy.float2(10, 10), size=spy.float2(300, 95)
+        )
+        self._stats_text = spy.ui.Text(stats, "compiling shaders...")
+        self._last_frame: float | None = None
+        self._frame_time = 0.0  # seconds, exponential moving average
+        self._gpu_time = 0.0  # seconds, exponential moving average
+        self._frame_index = 0
+        self._net_label = f"  (net {net[1]['size']})" if net is not None else ""
+
     def _init_scene(self, color_format: spy.Format) -> None:
         device = self.device
         # Without a network, a 1-float placeholder keeps netWeights bound (Neural unavailable).
         weights = self._net[0] if self._net is not None else np.zeros(1, np.float32)
+        self._net_const = constant_weights(self._net[0]) if self._net is not None else None
 
+        # Only the fragment entry point of this network's size is compiled.
+        fragment = fragment_entry(self._net[1]["size"] if self._net is not None else None)
         self._program = device.load_program(
-            str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", "fragmentMain"]
+            str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", fragment]
         )
 
         mesh = Mesh(self._obj_path)
@@ -151,7 +178,7 @@ class Viewer(spy.AppWindow):
             data=np.ascontiguousarray(weights, dtype=np.float32),
         )
 
-        STAT_COUNT = 9  # must match STAT_COUNT in shaders/relief.slang
+        STAT_COUNT = 14  # must match STAT_COUNT in shaders/relief.slang
         self._stats = device.create_buffer(
             element_count=STAT_COUNT,
             struct_size=4,
@@ -202,15 +229,53 @@ class Viewer(spy.AppWindow):
             width=INITIAL_WIDTH, height=INITIAL_HEIGHT,
             usage=spy.TextureUsage.depth_stencil,
         )
+        # Two timestamps (before/after the render pass) per frame, in a ring of GPU_TIMER_FRAMES.
+        self._gpu_timer = device.create_query_pool(spy.QueryType.timestamp, 2 * GPU_TIMER_FRAMES)
         print(f"render mode: {self.rmode.name.lower()}  (R: next mode)")
         self._ready = True
 
     def _available_modes(self) -> list[RenderMode]:
-        return [m for m in RenderMode if m != RenderMode.NEURAL or self._has_net]
+        needs_net = (RenderMode.NEURAL, RenderMode.HYBRID)
+        return [m for m in RenderMode if m not in needs_net or self._has_net]
+
+    @staticmethod
+    def _smooth(avg: float, sample: float) -> float:
+        return sample if avg == 0.0 else avg + FRAME_TIME_SMOOTHING * (sample - avg)
+
+    def _update_stats(self) -> None:
+        now = time.perf_counter()
+        # The GPU time of the frame GPU_TIMER_FRAMES - 1 frames ago: finished by now.
+        old = self._frame_index - (GPU_TIMER_FRAMES - 1)
+        if old >= self._gpu_timer_start:
+            slot = 2 * (old % GPU_TIMER_FRAMES)
+            t0, t1 = self._gpu_timer.get_timestamp_results(slot, 2)
+            self._gpu_time = self._smooth(self._gpu_time, t1 - t0)
+        if self._last_frame is not None:
+            self._frame_time = self._smooth(self._frame_time, now - self._last_frame)
+            gpu = f"{1000.0 * self._gpu_time:.3f} ms" if self._gpu_time else "..."
+            self._stats_text.text = (
+                f"Mode: {MODE_LABELS[self.rmode.name]}{self._net_label}\n"
+                f"GPU draw: {gpu}\n"
+                f"Frame: {1000.0 * self._frame_time:.2f} ms ({1.0 / self._frame_time:.0f} fps)"
+            )
+        self._last_frame = now
+
+    def _restart_stats(self) -> None:
+        """Restart the averages: a new mode has its own cost, and older timestamps belong to the
+        previous mode."""
+        self._frame_time = 0.0
+        self._gpu_time = 0.0
+        self._gpu_timer_start = self._frame_index
 
     def render(self, render_context: spy.AppWindow.RenderContext):
         if not self._ready:
             self._init_scene(render_context.surface_texture.format)
+            self._last_frame = None  # don't count the shader compile as a frame
+            self._restart_stats()
+        self._update_stats()
+        encoder = render_context.command_encoder
+        slot = 2 * (self._frame_index % GPU_TIMER_FRAMES)
+        encoder.write_timestamp(self._gpu_timer, slot)
 
         color_tex = render_context.surface_texture
         w, h = color_tex.width, color_tex.height
@@ -218,7 +283,7 @@ class Viewer(spy.AppWindow):
         match self.rmode:
             case RenderMode.STANDARD:
                 pipeline, vbuf, count = self._pipeline, self._vbuf, self._vertex_count
-            case RenderMode.RELIEF | RenderMode.NEURAL:
+            case RenderMode.RELIEF | RenderMode.NEURAL | RenderMode.HYBRID:
                 pipeline, vbuf, count = self._relief_pipeline, self._box_vbuf, self._box_vertex_count
 
         render_pass = {
@@ -234,7 +299,7 @@ class Viewer(spy.AppWindow):
                 "view": self.depth_stencil_tex.create_view({}),
             },
         }
-        with render_context.command_encoder.begin_render_pass(render_pass) as rp:
+        with encoder.begin_render_pass(render_pass) as rp:
             cursor = spy.ShaderCursor(rp.bind_pipeline(pipeline))
             cursor.rmode = self.rmode.value
             cursor.model = self._model_mat
@@ -254,17 +319,22 @@ class Viewer(spy.AppWindow):
             cursor.profileCounters = 0
             cursor.stats = self._stats
             cursor.netWeights = self._net_weights
+            if self._net_const is not None:
+                cursor["netConstWeights"].set_data(self._net_const)
             rp.set_render_state({
                 "vertex_buffers": [{"buffer": vbuf}],
                 "viewports": [spy.Viewport.from_size(w, h)],
                 "scissor_rects": [spy.ScissorRect.from_size(w, h)],
             })
             rp.draw({"vertex_count": count})
+        encoder.write_timestamp(self._gpu_timer, slot + 1)
+        self._frame_index += 1
 
     def on_keyboard_event(self, event: spy.KeyboardEvent):
         if self._ready and event.type == spy.KeyboardEventType.key_press and event.key == spy.KeyCode.r:
             modes = self._available_modes()
             self.rmode = modes[(modes.index(self.rmode) + 1) % len(modes)]
+            self._restart_stats()
             print(f"render mode: {self.rmode.name.lower()}")
 
     def on_mouse_event(self, event: spy.MouseEvent):

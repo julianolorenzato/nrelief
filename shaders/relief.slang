@@ -27,7 +27,13 @@ static const int STAT_LAYER_FAIL = 5;     // bestLayer returned -1
 static const int STAT_SAMPLE_HITS = 6;    // sampleHit calls
 static const int STAT_SAMPLE_TEXELS = 7;  // texels accepted by the bilinear blend (color+normal loads each)
 static const int STAT_SAMPLE_FALLBACK = 8; // sampleHit used the nearest-texel fallback
-static const int STAT_COUNT = 9;
+// Hybrid mode (gfx.slang): what happened to each ray that entered the box.
+static const int STAT_HYBRID_REJECT = 9;   // logit below the threshold: discarded, no search
+static const int STAT_HYBRID_WINDOW = 10;  // surface found in the window around the guess
+static const int STAT_HYBRID_BEFORE = 11;  // window began inside the solid: searched before it
+static const int STAT_HYBRID_FALLBACK = 12; // window empty, confident logit: full search
+static const int STAT_HYBRID_EMPTY = 13;   // window empty, unsure logit: discarded
+static const int STAT_COUNT = 14;
 
 void count(int slot, uint n)
 {
@@ -79,12 +85,13 @@ float2 intersectBox(float3 origin, float3 dir)
     return float2(max(max(tmin.x, tmin.y), tmin.z), min(min(tmax.x, tmax.y), tmax.z));
 }
 
-/// Uniform-step search for the first ray parameter in [tStart, tEnd] whose point is inside the
-/// solid, then a binary refinement between it and the previous (outside) step, so the hit lands
-/// on the surface instead of up to one step inside it.
-bool marchLinear(float3 origin, float3 dir, float tStart, float tEnd, out float hitT)
+/// Uniform search in `steps` steps for the first ray parameter in [tStart, tEnd] whose point is
+/// inside the solid, then a binary refinement between it and the previous (outside) step, so the
+/// hit lands on the surface instead of up to one step inside it.
+/// Returns the index of that step (0: `tStart` itself is inside, nothing to refine), or -1 if
+/// the whole segment is outside.
+int marchSegment(float3 origin, float3 dir, float tStart, float tEnd, int steps, out float hitT)
 {
-    int steps = max(linearSteps, 1);
     float dt = (tEnd - tStart) / float(steps);
     float prevT = tStart;
     for (int i = 0; i <= steps; i++)
@@ -107,13 +114,22 @@ bool marchLinear(float3 origin, float3 dir, float tStart, float tEnd, out float 
                     lo = mid;
             }
             hitT = hi;
-            return true;
+            return i;
         }
         prevT = t;
     }
     count(STAT_LINEAR_CALLS, uint(steps + 1));
-    count(STAT_MARCH_MISS, 1);
     hitT = tEnd;
+    return -1;
+}
+
+/// The full search of Relief mode: marchSegment over the whole in-box segment, `linearSteps`
+/// steps.
+bool marchLinear(float3 origin, float3 dir, float tStart, float tEnd, out float hitT)
+{
+    if (marchSegment(origin, dir, tStart, tEnd, max(linearSteps, 1), hitT) >= 0)
+        return true;
+    count(STAT_MARCH_MISS, 1);
     return false;
 }
 

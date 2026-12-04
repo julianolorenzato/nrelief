@@ -13,6 +13,12 @@ the space the bake and the search work in. Per ray:
                      in [0, 1] (1 for a miss)
           q (3)      hit point (the shader's saturate(q0 + dq * hitT))
           layer      bestLayer(q): axis * HITS + hit, -1 for a miss
+  flags   boundary   the ray comes from the silhouette sampler (sample_boundary_rays), not the
+                     uniform one
+
+Uniform rays rarely pass near a silhouette, where the hit function jumps from miss to hit, so a
+fraction of the dataset is drawn there on purpose: a ray is near a silhouette when a slightly
+perturbed copy of it gets the opposite hit label.
 """
 
 from pathlib import Path
@@ -31,6 +37,9 @@ CHUNK = 1 << 20  # rays per dispatch
 # Origins are pulled back this fraction of the box diagonal outside it, so the slab test sees
 # a clean entry (tNear > 0) instead of a ray starting exactly on a face.
 ORIGIN_OFFSET = 1e-3
+# Silhouette sampling gives up after this many candidates per wanted ray (a mesh with almost no
+# silhouette, or a far too small perturbation).
+MAX_CANDIDATES_PER_RAY = 500
 
 
 def sample_rays(lo: np.ndarray, hi: np.ndarray, n: int, rng: np.random.Generator):
@@ -62,8 +71,77 @@ def _float4(a: np.ndarray) -> np.ndarray:
     return out
 
 
+def perturb_rays(
+    origins: np.ndarray,
+    dirs: np.ndarray,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    max_texels: float,
+    resolution: int,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Neighbours of the rays: origin shifted and direction tilted, in box space, by a random
+    amount per ray between 0.5 and `max_texels` texels of the bake. Random rather than fixed, so
+    the rays found lie at every distance from the silhouette up to `max_texels`."""
+    ext = hi - lo
+    scale = rng.uniform(0.5, max_texels, (len(origins), 1)) / resolution  # box units
+    o = origins + rng.standard_normal(origins.shape) * scale * ext
+    dq = dirs / ext
+    dq /= np.linalg.norm(dq, axis=1, keepdims=True)
+    dq += rng.standard_normal(dirs.shape) * scale  # tilt of ~scale radians in box space
+    d = dq * ext
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    return o.astype(np.float32), d.astype(np.float32)
+
+
+def sample_boundary_rays(
+    device: spy.Device,
+    kernel: spy.ComputeKernel,
+    depth_maps: spy.Texture,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    n: int,
+    steps: int,
+    max_texels: float,
+    resolution: int,
+    rng: np.random.Generator,
+    log=print,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """`n` rays near a silhouette: uniform candidates (sample_rays) are labelled together with a
+    perturbed copy (perturb_rays), and the pairs whose hit labels differ are kept, both rays, as
+    they lie on the two sides of the silhouette. Returns (origins, dirs, candidates tried)."""
+    kept_o, kept_d, found, tried = [], [], 0, 0
+    while found < n:
+        if tried >= MAX_CANDIDATES_PER_RAY * n:
+            raise RuntimeError(
+                f"only {found} of {n} silhouette rays after {tried} candidates: "
+                "increase --boundary-texels or lower --boundary-fraction"
+            )
+        o, d = sample_rays(lo, hi, CHUNK, rng)
+        o2, d2 = perturb_rays(o, d, lo, hi, max_texels, resolution, rng)
+        r1, _ = label_rays(device, kernel, depth_maps, lo, hi, o, d, steps)
+        r2, _ = label_rays(device, kernel, depth_maps, lo, hi, o2, d2, steps)
+        tried += CHUNK
+        # A neighbour that misses the box would flip at the box's edge, not at a silhouette.
+        in_box = r2[:, 2] >= r2[:, 1]
+        flip = in_box & ((r1[:, 0] > 0.5) != (r2[:, 0] > 0.5))
+        kept_o += [o[flip], o2[flip]]
+        kept_d += [d[flip], d2[flip]]
+        found += 2 * int(flip.sum())
+        log(f"silhouette rays: {min(found, n)}/{n} ({tried} candidates)")
+    return np.concatenate(kept_o)[:n], np.concatenate(kept_d)[:n], tried
+
+
+def label_kernel(device: spy.Device) -> spy.ComputeKernel:
+    """The compute kernel of the labelling search (shaders/dataset.slang)."""
+    return device.create_compute_kernel(
+        device.load_program(str(SHADERS_DIR / SHADER), [ENTRYPOINT])
+    )
+
+
 def label_rays(
     device: spy.Device,
+    kernel: spy.ComputeKernel,
     depth_maps: spy.Texture,
     lo: np.ndarray,
     hi: np.ndarray,
@@ -73,9 +151,6 @@ def label_rays(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Run the relief search on every ray. Returns (results, hitPoints) as (n, 4) float32 arrays,
     laid out as in shaders/dataset.slang."""
-    program = device.load_program(str(SHADERS_DIR / SHADER), [ENTRYPOINT])
-    kernel = device.create_compute_kernel(program)
-
     n = len(origins)
     chunk = min(CHUNK, n)
     usage = spy.BufferUsage.shader_resource | spy.BufferUsage.unordered_access
@@ -142,12 +217,17 @@ def generate(
     rays: int,
     steps: int,
     seed: int,
+    boundary_fraction: float = 0.5,
+    boundary_texels: float = 4.0,
     csv_path: Path | None = None,
     csv_rows: int | None = None,
+    log=print,
 ) -> dict:
     """Sample `rays` rays for the mesh, label them with the relief search over the bake `cache`
-    and save the dataset to `out_path` (.npz). With `csv_path`, also write the first `csv_rows`
-    rays (all if None) to a CSV for inspection. Returns a few summary numbers."""
+    and save the dataset to `out_path` (.npz). A `boundary_fraction` of the rays lie near a
+    silhouette (sample_boundary_rays, perturbations up to `boundary_texels` texels), the rest are
+    uniform. With `csv_path`, also write the first `csv_rows` rays (all if None) to a CSV for
+    inspection. Returns a few summary numbers."""
     mesh = Mesh(mesh_path)
     lo = mesh.pos.min(axis=0).astype(np.float64)
     hi = mesh.pos.max(axis=0).astype(np.float64)
@@ -156,12 +236,26 @@ def generate(
         raise ValueError(f"{mesh_path}: flat bounding box {ext}, no volume to search")
 
     relief_data = load_bake(cache)
+    resolution = relief_data[0]["depth"].shape[0]
     device = spy.Device(enable_debug_layers=False)
     depth_maps, _, _ = create_relief_textures(device, relief_data)
+    kernel = label_kernel(device)
 
     rng = np.random.default_rng(seed)
-    origins, dirs = sample_rays(lo, hi, rays, rng)
-    results, points = label_rays(device, depth_maps, lo, hi, origins, dirs, steps)
+    n_boundary = int(round(rays * boundary_fraction))
+    origins, dirs = sample_rays(lo, hi, rays - n_boundary, rng)
+    candidates = 0
+    if n_boundary > 0:
+        b_origins, b_dirs, candidates = sample_boundary_rays(
+            device, kernel, depth_maps, lo, hi, n_boundary, steps, boundary_texels, resolution,
+            rng, log,
+        )
+        origins = np.concatenate([origins, b_origins])
+        dirs = np.concatenate([dirs, b_dirs])
+    boundary = np.arange(rays) >= rays - n_boundary
+    # The boundary rays were already labelled while searching; labelling them again here keeps a
+    # single path from rays to the saved arrays.
+    results, points = label_rays(device, kernel, depth_maps, lo, hi, origins, dirs, steps)
 
     hit = results[:, 0] > 0.5
     t_start, t_end, hit_t = results[:, 1], results[:, 2], results[:, 3]
@@ -179,6 +273,7 @@ def generate(
         columns = {
             # Dataset (as saved in the .npz)
             "entry": entry, "dir": dq, "hit": hit, "t": t, "q": points[:, :3], "layer": layer,
+            "boundary": boundary,
             # Raw search values (object space), only here for debugging
             "origin_obj": origins, "dir_obj": dirs,
             "t_start": t_start, "t_end": t_end, "hit_t": hit_t,
@@ -193,14 +288,19 @@ def generate(
         t=t,
         q=points[:, :3],
         layer=layer,
+        boundary=boundary,
         box_min=lo.astype(np.float32),
         box_max=hi.astype(np.float32),
         steps=np.int32(steps),
-        resolution=np.int32(relief_data[0]["depth"].shape[0]),
+        resolution=np.int32(resolution),
         seed=np.int64(seed),
+        boundary_texels=np.float32(boundary_texels),
     )
     return {
         "rays": rays,
         "hit_ratio": float(hit.mean()),
         "box_misses": int((t_end < t_start).sum()),
+        "boundary_rays": n_boundary,
+        "boundary_hit_ratio": float(hit[boundary].mean()) if n_boundary else float("nan"),
+        "candidates": candidates,
     }

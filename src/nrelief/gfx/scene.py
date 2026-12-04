@@ -9,7 +9,7 @@ from slangpy import math as sm
 
 from ..bake.core import bake
 from .camera import OrbitCamera
-from ..infra import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR
+from ..infra import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
 from .mesh import Mesh
 
 RELIEF_LINEAR_STEPS = 256
@@ -18,7 +18,7 @@ RELIEF_HITS = 4
 COLOR_FORMAT = spy.Format.bgra8_unorm_srgb
 DEPTH_STENCIL_FORMAT = spy.Format.d32_float_s8_uint
 PROFILE_FULL = 99  # profileStage value that runs the whole relief shader
-STAT_COUNT = 9  # must match STAT_COUNT in shaders/relief.slang
+STAT_COUNT = 14  # must match STAT_COUNT in shaders/relief.slang
 
 
 class RenderMode(Enum):
@@ -26,6 +26,7 @@ class RenderMode(Enum):
     RELIEF = 0
     STANDARD = 1
     NEURAL = 2
+    HYBRID = 3
 
 
 def box_vertices(lo, hi) -> np.ndarray:
@@ -118,12 +119,14 @@ class ReliefScene:
         net: tuple[np.ndarray, dict] | None = None,
     ):
         """`relief_data`: a pre-computed bake (bake.core.load_bake); if None, bake `obj_path` now
-        at `resolution`. `net`: (weights, meta) from infra.load_gpu_weights (which checks its sizes
-        against shaders/neuralshading.slang), enabling RenderMode.NEURAL; without it that mode is
-        unavailable. `device` must come from infra.create_device."""
+        at `resolution`. `net`: (weights, meta) from infra.load_gpu_weights, enabling
+        RenderMode.NEURAL and HYBRID with the shader of its size (meta["size"]); without it those
+        modes are unavailable. `device` must come from infra.create_device."""
         self.device = device
+        # Only the fragment entry point of this network's size is compiled.
+        fragment = fragment_entry(net[1]["size"] if net is not None else None)
         program = device.load_program(
-            str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", "fragmentMain"]
+            str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", fragment]
         )
 
         mesh = Mesh(obj_path)
@@ -162,6 +165,7 @@ class ReliefScene:
         # keeps the buffer bound (NEURAL isn't in available_modes() then).
         self.has_net = net is not None
         weights = net[0] if net is not None else np.zeros(1, np.float32)
+        self.net_const = constant_weights(net[0]) if net is not None else None
         self.net_weights = device.create_buffer(
             element_count=len(weights),
             struct_size=4,
@@ -232,7 +236,8 @@ class ReliefScene:
         )
 
     def available_modes(self) -> list[RenderMode]:
-        return [m for m in RenderMode if m != RenderMode.NEURAL or self.has_net]
+        needs_net = (RenderMode.NEURAL, RenderMode.HYBRID)
+        return [m for m in RenderMode if m not in needs_net or self.has_net]
 
     def make_camera(self) -> OrbitCamera:
         """Camera orbiting the center of the mesh bounding box (world space)."""
@@ -245,7 +250,7 @@ class ReliefScene:
         match rmode:
             case RenderMode.STANDARD:
                 return self.pipeline, self.vbuf, self.vertex_count
-            case RenderMode.RELIEF | RenderMode.NEURAL:
+            case RenderMode.RELIEF | RenderMode.NEURAL | RenderMode.HYBRID:
                 return self.relief_pipeline, self.box_vbuf, self.box_vertex_count
 
     def render_pass_desc(
@@ -300,6 +305,8 @@ class ReliefScene:
             cursor.profileCounters = 1 if profile_counters else 0
             cursor.stats = self.stats
             cursor.netWeights = self.net_weights
+            if self.net_const is not None:
+                cursor["netConstWeights"].set_data(self.net_const)
 
             rp.set_render_state(
                 {

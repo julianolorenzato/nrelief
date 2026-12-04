@@ -8,6 +8,8 @@ import neuralshading;
 //             it looking for the solid described by the baked depth layers (src/nrelief/bake/core.py).
 //   Neural:   same box, but the hit along the ray comes from the network (neuralshading.slang) instead of
 //             the search; the rest (layer, texture lookups, shading) is the Relief one.
+//   Hybrid:   the network's guess, checked and snapped onto the surface by a short search in a
+//             window around it (falling back to the full search when the window misses).
 float4x4 model;
 float4x4 view;
 float4x4 proj;
@@ -28,6 +30,13 @@ Texture2DArray<float4> normalMaps;
 static const float DEPTH_TOLERANCE_TEXELS = 4.0;  // depth gap, in texel widths, still taken as the same surface
 static const float3 LIGHT_DIR = normalize(float3(0.5, 1.0, 0.3)); // direction *towards* the light
 static const float AMBIENT = 0.15;
+
+// Hybrid mode. Values from the gnome model's validation rays: below logit -3 there are almost no
+// true hits (0.14% of the rays near silhouettes), and 92% of the hits lie within 64 texels of the
+// network's guess.
+static const float HYBRID_LOGIT_MIN = -3.0;      // below: certainly a miss, discarded unsearched
+static const float HYBRID_FALLBACK_LOGIT = 0.0;  // window empty: full search only from this logit
+static const float HYBRID_WINDOW_TEXELS = 64.0;  // half-width of the window, in bake texels
 
 [shader("vertex")]
 VSOut vertexMain(VSIn in)
@@ -130,8 +139,10 @@ PSOut shadeHit(float3 dir, float hitT, float3 q0, float3 dq, float rasterDepth)
     return o;
 }
 
-[shader("fragment")]
-PSOut fragmentMain(VSOut data)
+/// The fragment shader of every mode, with the network of size N for Neural and Hybrid.
+/// Python loads one of the entry points below, picked from the model's size (infra.NET_SIZES):
+/// only that size is compiled.
+PSOut shade<N : INet>(VSOut data)
 {
     PSOut o;
     switch (rmode)
@@ -198,10 +209,75 @@ PSOut fragmentMain(VSOut data)
 
         // The network sees the ray as (entry point on the box, unit box-space direction), the
         // inputs of the dataset (src/nrelief/network/dataset.py).
-        float2 net = netEval(saturate(q0 + dq * tStart), normalize(dq));
+        float2 net = N::netEval(saturate(q0 + dq * tStart), normalize(dq));
         if (net.x <= 0.0)
             discard;
         float hitT = tStart + net.y * (tEnd - tStart);
+        return shadeHit(dir, hitT, q0, dq, data.clip.z);
+    }
+
+    case RenderMode::Hybrid: {
+        float3 dir = normalize(data.objPos - camPos);
+        float2 tt = intersectBox(camPos, dir);
+        float tStart = max(tt.x, 0.0);
+        float tEnd = tt.y;
+        count(STAT_FRAGMENTS, 1);
+        if (tEnd < tStart)
+        {
+            count(STAT_BOX_MISS, 1);
+            discard;
+        }
+
+        float3 extent = max(boxMax - boxMin, float3(1e-9));
+        float3 q0 = (camPos - boxMin) / extent;
+        float3 dq = dir / extent;
+
+        float2 net = N::netEval(saturate(q0 + dq * tStart), normalize(dq));
+        if (net.x < HYBRID_LOGIT_MIN)
+        {
+            count(STAT_HYBRID_REJECT, 1);
+            discard;
+        }
+
+        // Window of +-HYBRID_WINDOW_TEXELS around the guess. dq has length (box units per unit
+        // of t), and a texel is 1 / width box units. Steps are as dense as the full search's, so
+        // the window misses nothing the Relief search would find there.
+        uint w, h, layers;
+        depthMaps.GetDimensions(w, h, layers);
+        float guess = tStart + net.y * (tEnd - tStart);
+        float delta = HYBRID_WINDOW_TEXELS / (float(w) * length(dq));
+        float lo = max(tStart, guess - delta);
+        float hi = min(tEnd, guess + delta);
+        float dt = (tEnd - tStart) / float(max(linearSteps, 1));
+        int windowSteps = clamp(int(ceil((hi - lo) / dt)), 1, max(linearSteps, 1));
+
+        float hitT;
+        int first = marchSegment(q0, dq, lo, hi, windowSteps, hitT);
+        if (first > 0 || (first == 0 && lo == tStart))
+        {
+            // Entered the solid inside the window (or the camera is inside it).
+            count(STAT_HYBRID_WINDOW, 1);
+        }
+        else if (first == 0)
+        {
+            // The window began inside the solid: the surface is between tStart and lo.
+            count(STAT_HYBRID_BEFORE, 1);
+            int beforeSteps = clamp(int(ceil((lo - tStart) / dt)), 1, max(linearSteps, 1));
+            marchSegment(q0, dq, tStart, lo, beforeSteps, hitT);
+        }
+        else if (net.x >= HYBRID_FALLBACK_LOGIT)
+        {
+            // Nothing in the window, but the network is confident: the guess was too far off.
+            count(STAT_HYBRID_FALLBACK, 1);
+            if (!marchLinear(q0, dq, tStart, tEnd, hitT))
+                discard;
+        }
+        else
+        {
+            // Nothing in the window and the network was unsure: take it as a miss.
+            count(STAT_HYBRID_EMPTY, 1);
+            discard;
+        }
         return shadeHit(dir, hitT, q0, dq, data.clip.z);
     }
 
@@ -211,3 +287,13 @@ PSOut fragmentMain(VSOut data)
         return o;
     }
 }
+
+// Fragment entry points: without a network (Neural and Hybrid unavailable), and one per size.
+[shader("fragment")]
+PSOut fragmentMain(VSOut data) { return shade<NoNet>(data); }
+[shader("fragment")]
+PSOut fragmentNet32x2(VSOut data) { return shade<Net32x2>(data); }
+[shader("fragment")]
+PSOut fragmentNet48x2(VSOut data) { return shade<Net48x2>(data); }
+[shader("fragment")]
+PSOut fragmentNet64x2(VSOut data) { return shade<Net64x2>(data); }

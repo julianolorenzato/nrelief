@@ -3,21 +3,20 @@
 //
 // Weight layout: for each Linear layer, its weights *transposed* (in x out, row-major, so the out
 // weights of one input are contiguous) then its bias. Layers:
-//   NET_INPUTS (6 * (1 + 2 * NET_FREQS)) -> NET_HIDDEN (x NET_DEPTH, ReLU) -> 2 (hit logit, t logit).
+//   INPUTS (6 * (1 + 2 * FREQS)) -> HIDDEN (x DEPTH, ReLU) -> 2 (hit logit, t logit).
 //
-// The sizes below are the single source of truth: Python reads them with netSizes() and refuses
-// a network trained with other sizes (infra.check_config).
+// The sizes are generic parameters of MLP, so they are compile-time constants inside each size.
+// The sizes a model can have are the typealiases below (Net32x2, ...); each has its own fragment
+// entry point in gfx.slang, and src/nrelief/infra.py NET_SIZES lists the same ones.
 import slangpy;
 import activation;
 
-static const int NET_FREQS = 8;    // frequencies of the encoding
-static const int NET_HIDDEN = 128; // width of the hidden layers
-static const int NET_DEPTH = 3;    // number of hidden layers
-
 static const float NET_PI = 3.14159265358979;
 static const int NET_RAY_DIMS = 6; // entry (3) + dir (3)
-static const int NET_INPUTS = NET_RAY_DIMS * (1 + 2 * NET_FREQS);
 static const int NET_OUTPUTS = 2;  // hit logit, t logit
+// Rendering layers with more multiply-adds than this keep their input loop rolled
+// (LinearLayer::eval): fully unrolled they take minutes to compile.
+static const int NET_UNROLL_LIMIT = 4096;
 
 // ---------------------------------------------------------------------------
 // Where the weights come from
@@ -44,6 +43,24 @@ struct BufferWeights : IWeights
 
     [Differentiable]
     float get(int i) { return no_diff(buf[i]); }
+}
+
+// Rendering weights are bound twice by gfx/scene.py and viewer/window.py: in a buffer, and in
+// constant memory when they fit. Constant memory suits weights that every pixel reads at the same
+// address: on NVIDIA GPUs the multiply-add takes them straight from the constant bank, without a
+// load instruction per weight. The array shares the 64 KiB constant buffer with the other
+// uniforms, so it stops a little short of it; must match NET_CONSTANT_FLOATS in
+// src/nrelief/infra.py.
+static const int NET_CONSTANT_VEC4 = 3968;
+static const int NET_CONSTANT_FLOATS = 4 * NET_CONSTANT_VEC4;
+StructuredBuffer<float> netWeights;
+float4 netConstWeights[NET_CONSTANT_VEC4];
+
+/// Rendering, weights in constant memory.
+struct ConstantWeights : IWeights
+{
+    [Differentiable]
+    float get(int i) { return no_diff(netConstWeights[i >> 2][i & 3]); }
 }
 
 // ---------------------------------------------------------------------------
@@ -75,29 +92,86 @@ struct LinearLayer<let IN : int, let OUT : int, ACT : IActivation>
         }
         return z;
     }
+
+    /// The same layer for rendering: not differentiable, inputs outside, outputs unrolled (OUT
+    /// accumulators live in registers). Small layers unroll the inputs too: every index is then
+    /// a compile-time constant, so nothing spills to local memory and each weight address is
+    /// fixed. Above NET_UNROLL_LIMIT multiply-adds that makes the shader take minutes to compile,
+    /// so the inputs stay a real loop.
+    static float[OUT] eval<W : IWeights>(W w, int offset, float x[IN])
+    {
+        let bias = offset + IN * OUT;
+        float[OUT] z;
+        [ForceUnroll]
+        for (int i = 0; i < OUT; i++)
+            z[i] = w.get(bias + i);
+        if (IN * OUT <= NET_UNROLL_LIMIT)
+        {
+            [ForceUnroll]
+            for (int j = 0; j < IN; j++)
+            {
+                let xj = x[j];
+                [ForceUnroll]
+                for (int i = 0; i < OUT; i++)
+                    z[i] += xj * w.get(offset + j * OUT + i);
+            }
+        }
+        else
+        {
+            [loop]
+            for (int j = 0; j < IN; j++)
+            {
+                let xj = x[j];
+                [ForceUnroll]
+                for (int i = 0; i < OUT; i++)
+                    z[i] += xj * w.get(offset + j * OUT + i);
+            }
+        }
+        [ForceUnroll]
+        for (int i = 0; i < OUT; i++)
+            z[i] = ACT::eval(z[i]);
+        return z;
+    }
 }
 
-struct MLP
+/// A network the fragment shader can evaluate (gfx.slang: shade<N>).
+interface INet
 {
-    typealias Input = LinearLayer<NET_INPUTS, NET_HIDDEN, ReLU>;
-    typealias Hidden = LinearLayer<NET_HIDDEN, NET_HIDDEN, ReLU>;
-    typealias Output = LinearLayer<NET_HIDDEN, NET_OUTPUTS, Identity>;
+    /// (hit logit, t) for the ray entering the unit box at `entry` with unit box-space direction
+    /// `dir`; the ray hits the solid when the logit is > 0, at fraction t of its in-box segment.
+    static float2 netEval(float3 entry, float3 dir);
+}
+
+/// No network loaded: Neural and Hybrid are unavailable then, and this keeps the shader small.
+struct NoNet : INet
+{
+    static float2 netEval(float3 entry, float3 dir) { return float2(-1.0, 0.0); }
+}
+
+/// The network: FREQS frequencies of the encoding, DEPTH hidden layers of width HIDDEN.
+struct MLP<let FREQS : int, let HIDDEN : int, let DEPTH : int> : INet
+{
+    static const int INPUTS = NET_RAY_DIMS * (1 + 2 * FREQS);
+
+    typealias Input = LinearLayer<INPUTS, HIDDEN, ReLU>;
+    typealias Hidden = LinearLayer<HIDDEN, HIDDEN, ReLU>;
+    typealias Output = LinearLayer<HIDDEN, NET_OUTPUTS, Identity>;
 
     static const int ParamCount =
-        Input::ParamCount + (NET_DEPTH - 1) * Hidden::ParamCount + Output::ParamCount;
+        Input::ParamCount + (DEPTH - 1) * Hidden::ParamCount + Output::ParamCount;
 
     /// Frequency (NeRF-style) encoding, as in network/net.py `encode`:
     /// p = (2 * entry - 1, dir), then sin / cos(2^k pi p) for each frequency k.
-    static float[NET_INPUTS] encode(float3 entry, float3 dir)
+    static float[INPUTS] encode(float3 entry, float3 dir)
     {
         float p[NET_RAY_DIMS] = { 2.0 * entry.x - 1.0, 2.0 * entry.y - 1.0, 2.0 * entry.z - 1.0,
                                   dir.x, dir.y, dir.z };
-        float x[NET_INPUTS] = {};
+        float x[INPUTS] = {};
         [ForceUnroll]
         for (int d = 0; d < NET_RAY_DIMS; d++)
             x[d] = p[d];
         [ForceUnroll]
-        for (int k = 0; k < NET_FREQS; k++)
+        for (int k = 0; k < FREQS; k++)
         {
             float s = float(1 << k) * NET_PI;
             [ForceUnroll]
@@ -118,7 +192,7 @@ struct MLP
         var h = Input::forward(w, 0, no_diff(encode(entry, dir)));
         int offset = Input::ParamCount;
         [ForceUnroll]
-        for (int l = 1; l < NET_DEPTH; l++)
+        for (int l = 1; l < DEPTH; l++)
         {
             h = Hidden::forward(w, offset, h);
             offset += Hidden::ParamCount;
@@ -126,36 +200,67 @@ struct MLP
         let y = Output::forward(w, offset, h);
         return float2(y[0], y[1]);
     }
+
+    /// evaluate() for rendering, with LinearLayer::eval: same result, no autodiff.
+    static float2 evaluateFast<W : IWeights>(W w, float3 entry, float3 dir)
+    {
+        var h = Input::eval(w, 0, encode(entry, dir));
+        int offset = Input::ParamCount;
+        [ForceUnroll]
+        for (int l = 1; l < DEPTH; l++)
+        {
+            h = Hidden::eval(w, offset, h);
+            offset += Hidden::ParamCount;
+        }
+        let y = Output::eval(w, offset, h);
+        return float2(y[0], y[1]);
+    }
+
+    static float2 netEval(float3 entry, float3 dir)
+    {
+        float2 y;
+        if (ParamCount <= NET_CONSTANT_FLOATS)
+        {
+            ConstantWeights w = {};
+            y = evaluateFast(w, entry, dir);
+        }
+        else
+        {
+            BufferWeights w = { netWeights };
+            y = evaluateFast(w, entry, dir);
+        }
+        return float2(y.x, 1.0 / (1.0 + exp(-y.y)));
+    }
 }
+
+// The sizes a model can have; same list as NET_SIZES in src/nrelief/infra.py.
+typealias Net32x2 = MLP<8, 32, 2>;
+typealias Net48x2 = MLP<8, 48, 2>;
+typealias Net64x2 = MLP<8, 64, 2>;
 
 // ---------------------------------------------------------------------------
 // Called from Python (SlangPy)
 // ---------------------------------------------------------------------------
-/// Forward pass for PyTorch: the weights are a torch tensor, so autograd reaches them
-/// (loss.backward() runs the Slang backward pass into the tensor's .grad).
+/// Forward pass for PyTorch, one per size: the weights are a torch tensor, so autograd reaches
+/// them (loss.backward() runs the Slang backward pass into the tensor's .grad).
 [Differentiable]
-float2 netForward(DiffTensor<float, 1> weights, no_diff float3 entry, no_diff float3 dir)
+float2 netForward32x2(DiffTensor<float, 1> weights, no_diff float3 entry, no_diff float3 dir)
 {
     TensorWeights w = { weights };
-    return MLP::evaluate(w, entry, dir);
+    return Net32x2::evaluate(w, entry, dir);
 }
-
-/// (freqs, hidden, depth) compiled into this shader.
-int3 netSizes() { return int3(NET_FREQS, NET_HIDDEN, NET_DEPTH); }
-
-/// Number of floats in the weight buffer (checked against Python's weight_count).
-int paramCount() { return MLP::ParamCount; }
-
-// ---------------------------------------------------------------------------
-// Rendering (gfx.slang, RenderMode::Neural)
-// ---------------------------------------------------------------------------
-StructuredBuffer<float> netWeights; // bound by gfx/scene.py and viewer/window.py
-
-/// (hit logit, t) for the ray entering the unit box at `entry` with unit box-space direction
-/// `dir`; the ray hits the solid when the logit is > 0, at fraction t of its in-box segment.
-float2 netEval(float3 entry, float3 dir)
+[Differentiable]
+float2 netForward48x2(DiffTensor<float, 1> weights, no_diff float3 entry, no_diff float3 dir)
 {
-    BufferWeights w = { netWeights };
-    let y = MLP::evaluate(w, entry, dir);
-    return float2(y.x, 1.0 / (1.0 + exp(-y.y)));
+    TensorWeights w = { weights };
+    return Net48x2::evaluate(w, entry, dir);
 }
+[Differentiable]
+float2 netForward64x2(DiffTensor<float, 1> weights, no_diff float3 entry, no_diff float3 dir)
+{
+    TensorWeights w = { weights };
+    return Net64x2::evaluate(w, entry, dir);
+}
+
+/// Number of floats in the weight buffer of each size (checked against Python's weight_count).
+int3 paramCounts() { return int3(Net32x2::ParamCount, Net48x2::ParamCount, Net64x2::ParamCount); }

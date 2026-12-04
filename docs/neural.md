@@ -17,8 +17,9 @@ overfits one baked model.
 ```
 uv run nrelief art bake <mesh>       # out/bake/<mesh>.npz       baked depth / albedo / normal layers
 uv run nrelief net dataset <mesh>    # out/dataset/<mesh>.npz    rays labelled by the relief search
-uv run nrelief net train <mesh>      # out/model/<mesh>/         checkpoint.pt, weights.bin, meta.json
-uv run nrelief view <mesh>           # R cycles Relief -> Standard -> Neural
+uv run nrelief net train <mesh>      # out/model/<mesh>/<size>/  checkpoint.pt, weights.bin, meta.json
+                                     #   --size 32x2|48x2|64x2|all (repeatable, default 64x2)
+uv run nrelief view <mesh>           # --size picks the model; R cycles Relief -> Standard -> Neural -> Hybrid
 ```
 
 | Step | Code |
@@ -27,8 +28,9 @@ uv run nrelief view <mesh>           # R cycles Relief -> Standard -> Neural
 | Dataset labelling kernel | `shaders/dataset.slang`, `src/nrelief/network/dataset.py` |
 | Network (PyTorch) | `src/nrelief/network/net.py` |
 | Training | `src/nrelief/network/train.py` |
-| GPU weight files, size check | `src/nrelief/infra.py` |
-| Network in the shader (sizes: `NET_FREQS`, `NET_HIDDEN`, `NET_DEPTH`) | `shaders/neuralshading.slang` |
+| Network sizes (32x2, 48x2, 64x2) and model folders | `src/nrelief/netsizes.py` |
+| GPU weight files, size check, fragment entry per size | `src/nrelief/infra.py` |
+| Network in the shader (`MLP<FREQS, HIDDEN, DEPTH>`, `Net32x2`…) | `shaders/neuralshading.slang` |
 | Neural render mode | `shaders/gfx.slang` (`RenderMode::Neural`), `src/nrelief/gfx/scene.py` |
 | CLI | `src/nrelief/cli/net.py`, `src/nrelief/cli/view.py` |
 
@@ -52,6 +54,21 @@ work in that space.
 - This covers every view from a camera **outside** the box. Rays that start inside the box are
   not sampled.
 
+### 2.2b Silhouette rays (`sample_boundary_rays`)
+
+Uniform rays rarely pass near a silhouette, where the hit label jumps from miss to hit, so the
+network sees few of the rays it gets wrong. A fraction of the dataset (`--boundary-fraction`,
+default 0.5) is drawn there on purpose:
+
+- Uniform candidate rays are labelled together with a **perturbed copy** (`perturb_rays`): origin
+  shifted and direction tilted in box space by a random amount per ray, between 0.5 and
+  `--boundary-texels` (default 4) bake texels.
+- Pairs whose hit labels differ are kept, **both rays**: they lie on the two sides of a silhouette.
+  A copy that misses the box is ignored (it flips at the box's edge, not at a silhouette).
+- The random amount spreads the kept rays over every distance from the silhouette up to the
+  maximum, not just one.
+- These rays are flagged in the `boundary` array of the `.npz`.
+
 ### 2.3 Labelling
 
 - Each ray is labelled on the GPU by a compute kernel (`datasetMain` in `shaders/dataset.slang`).
@@ -72,6 +89,7 @@ work in that space.
 | `t` | (N,) float32 | **label** | Hit position along the in-box segment, `(hitT − tStart)/(tEnd − tStart)` ∈ [0,1]; 1 for misses |
 | `q` | (N, 3) float32 | label | Hit point in box space (redundant with `t`) |
 | `layer` | (N,) int8 | label | `bestLayer(q)` = axis × 4 + hit index (0–11); −1 for misses |
+| `boundary` | (N,) bool | flag | Ray from the silhouette sampler (§2.2b), not the uniform one |
 | `box_min`, `box_max` | (3,) | metadata | Bounding box, object space |
 | `steps`, `resolution`, `seed` | scalars | metadata | Search steps, bake resolution, sampling seed |
 
@@ -207,6 +225,9 @@ loss = BCE(hit_logit, hit) + T_WEIGHT · mean_over_hits( |sigmoid(t_logit) − t
   predicting "miss" scores 66%.
 - **Hit-point error:** `|Δt| · seg · resolution`, in texels, over rays that are hits in both the
   prediction and the label. Reported as median and p95.
+- Both are computed on the **uniform** validation rays only, so they stay comparable with
+  datasets that have no silhouette rays. When the dataset has some, the same metrics on the
+  silhouette rays are printed as "silhouette" and stored under `val.boundary` in `meta.json`.
 
 ### 4.4 Results
 
@@ -220,8 +241,8 @@ Final models, 30 epochs, default hyperparameters:
 
 The 8 / 64 / 3 row shows epoch 29 of 30; epoch 30 was not logged.
 
-**Note:** `out/model/garden_gnome_4k/` currently holds the **0 / 128 / 3** model. Retrain with
-`nrelief net train <mesh>` to get the default model back.
+These are older, larger networks; the shader now ships only the 8-frequency 32x2, 48x2 and 64x2
+variants (§5.3).
 
 ### 4.5 Hyperparameter search (12 epochs each)
 
@@ -258,14 +279,21 @@ Findings:
 
 - **`weights.bin`:** float32. For each Linear layer in order, its weight matrix **transposed**
   (`in × out`, row-major, so the outputs of one input are contiguous), then its bias.
-- **`meta.json`:** `freqs`, `hidden`, `depth`, the dataset path, epochs and validation metrics.
+- **`meta.json`:** `freqs`, `hidden`, `depth`, `size`, the dataset path, epochs and validation
+  metrics.
 - **`checkpoint.pt`:** PyTorch `{config, state}`.
 
 ### 5.3 How the shader evaluates the network (`neuralshading.slang`)
 
-- **Constant sizes.** `NET_FREQS`, `NET_HIDDEN` and `NET_DEPTH` are `static const` in the shader,
-  the single source of truth. `net train` reads them (`infra.shader_net_sizes`, through SlangPy's
-  `netSizes()`), and `infra.load_gpu_weights` refuses a model trained with other sizes.
+- **Size variants.** The network is `MLP<let FREQS, let HIDDEN, let DEPTH>`; each supported size
+  is a typealias (`Net32x2`, `Net48x2`, `Net64x2`) with its own fragment entry point in `gfx.slang`
+  (`fragmentNet32x2`, …; `fragmentMain` has no network). The viewer compiles only the entry point
+  of the size it loads, so each size is a separate, cached shader. `netsizes.NET_SIZES` lists the
+  same sizes on the Python side and must be kept in step; `net train --size` trains them,
+  `view --size` picks one, and `infra.load_gpu_weights` refuses a model of any other size.
+  Adding a size: a typealias + entry point in the shaders and an entry in `NET_SIZES`.
+- **Constant memory.** Networks with at most 4 × 3968 weights (all three variants) read them from
+  a cbuffer array (`netConstWeights`), about 3.6× faster than a `StructuredBuffer`.
 - **One network for rendering and training.** `MLP::evaluate` is generic over where the weights
   come from: `netEval` reads a `StructuredBuffer` (rendering), `netForward` reads a torch tensor
   through SlangPy, so PyTorch autograd can train the same code.

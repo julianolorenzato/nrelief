@@ -1,0 +1,17 @@
+{
+  "freqs": 8,
+  "hidden": 64,
+  "depth": 2,
+  "dataset": "out\\dataset\\garden_gnome_4k.npz",
+  "epochs": 30,
+  "val": {
+    "hit_accuracy": 0.9683050762187453,
+    "texel_err_median": 16.089902877807617,
+    "texel_err_p95": 94.31827583312987,
+    "boundary": {
+      "hit_accuracy": 0.6321622024549024,
+      "texel_err_median": 16.282167434692383,
+      "texel_err_p95": 143.12077178955076
+    }
+  }
+}

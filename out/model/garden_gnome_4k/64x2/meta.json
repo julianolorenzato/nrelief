@@ -1,0 +1,250 @@
+{
+  "freqs": 8,
+  "hidden": 64,
+  "depth": 2,
+  "size": "64x2",
+  "params": 10882,
+  "dataset": "out\\dataset\\garden_gnome_4k.npz",
+  "epochs": 30,
+  "lr": 0.005,
+  "batch": 4096,
+  "seed": 0,
+  "train": {
+    "rays": 1960000,
+    "seconds": 88.97712060017511,
+    "loss": 0.6765375319305731,
+    "metrics": {
+      "hit_accuracy": 0.9714171096178918,
+      "texel_err_median": 15.470476150512695,
+      "texel_err_p95": 90.7692901611327,
+      "boundary": {
+        "hit_accuracy": 0.6337122345198923,
+        "texel_err_median": 16.837684631347656,
+        "texel_err_p95": 142.91361236572254
+      }
+    }
+  },
+  "val_rays": 40000,
+  "val": {
+    "hit_accuracy": 0.9683050762187453,
+    "texel_err_median": 16.089902877807617,
+    "texel_err_p95": 94.31827583312987,
+    "boundary": {
+      "hit_accuracy": 0.6321622024549024,
+      "texel_err_median": 16.282167434692383,
+      "texel_err_p95": 143.12077178955076
+    }
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "loss": 1.2162063831582361,
+      "val_hit_accuracy": 0.9332897318508829,
+      "val_silhouette_accuracy": 0.5819211847140089,
+      "val_texel_err_median": 25.85232925415039
+    },
+    {
+      "epoch": 2,
+      "loss": 0.8874067462298335,
+      "val_hit_accuracy": 0.9455149167379383,
+      "val_silhouette_accuracy": 0.5892759528897281,
+      "val_texel_err_median": 23.4848690032959
+    },
+    {
+      "epoch": 3,
+      "loss": 0.8349115741574035,
+      "val_hit_accuracy": 0.9548221562610052,
+      "val_silhouette_accuracy": 0.5933508920141132,
+      "val_texel_err_median": 21.002965927124023
+    },
+    {
+      "epoch": 4,
+      "loss": 0.8057934241937131,
+      "val_hit_accuracy": 0.9585450520702319,
+      "val_silhouette_accuracy": 0.5989166625254684,
+      "val_texel_err_median": 21.226673126220703
+    },
+    {
+      "epoch": 5,
+      "loss": 0.7901748183406129,
+      "val_hit_accuracy": 0.9561302007345173,
+      "val_silhouette_accuracy": 0.6011529096059236,
+      "val_texel_err_median": 22.719419479370117
+    },
+    {
+      "epoch": 6,
+      "loss": 0.7771501687263956,
+      "val_hit_accuracy": 0.9603058811691905,
+      "val_silhouette_accuracy": 0.6080107339859862,
+      "val_texel_err_median": 19.86810302734375
+    },
+    {
+      "epoch": 7,
+      "loss": 0.7677187601167329,
+      "val_hit_accuracy": 0.9600543341550536,
+      "val_silhouette_accuracy": 0.6086567609203399,
+      "val_texel_err_median": 20.05070209503174
+    },
+    {
+      "epoch": 8,
+      "loss": 0.7597371183220221,
+      "val_hit_accuracy": 0.96166423504553,
+      "val_silhouette_accuracy": 0.6123341450081996,
+      "val_texel_err_median": 18.902498245239258
+    },
+    {
+      "epoch": 9,
+      "loss": 0.752189855209662,
+      "val_hit_accuracy": 0.9609095940031191,
+      "val_silhouette_accuracy": 0.6101972866868757,
+      "val_texel_err_median": 19.83558750152588
+    },
+    {
+      "epoch": 10,
+      "loss": 0.7448010275042787,
+      "val_hit_accuracy": 0.9645821804095185,
+      "val_silhouette_accuracy": 0.6121353674899369,
+      "val_texel_err_median": 18.390380859375
+    },
+    {
+      "epoch": 11,
+      "loss": 0.7386934615913703,
+      "val_hit_accuracy": 0.9636263017557981,
+      "val_silhouette_accuracy": 0.6151170302638772,
+      "val_texel_err_median": 18.496170043945312
+    },
+    {
+      "epoch": 12,
+      "loss": 0.7330812222539163,
+      "val_hit_accuracy": 0.9649343462293103,
+      "val_silhouette_accuracy": 0.6136758932564726,
+      "val_texel_err_median": 17.519350051879883
+    },
+    {
+      "epoch": 13,
+      "loss": 0.7276849474731757,
+      "val_hit_accuracy": 0.965034965034965,
+      "val_silhouette_accuracy": 0.6185459424539085,
+      "val_texel_err_median": 17.421146392822266
+    },
+    {
+      "epoch": 14,
+      "loss": 0.7230672280428361,
+      "val_hit_accuracy": 0.9645821804095185,
+      "val_silhouette_accuracy": 0.6188938031108682,
+      "val_texel_err_median": 17.40239143371582
+    },
+    {
+      "epoch": 15,
+      "loss": 0.7169466876730627,
+      "val_hit_accuracy": 0.9644815616038638,
+      "val_silhouette_accuracy": 0.6157133628186652,
+      "val_texel_err_median": 18.32645606994629
+    },
+    {
+      "epoch": 16,
+      "loss": 0.7129265056434942,
+      "val_hit_accuracy": 0.9665442471197867,
+      "val_silhouette_accuracy": 0.6192416637678279,
+      "val_texel_err_median": 17.006803512573242
+    },
+    {
+      "epoch": 17,
+      "loss": 0.7085030266002733,
+      "val_hit_accuracy": 0.9645821804095185,
+      "val_silhouette_accuracy": 0.6204840232569696,
+      "val_texel_err_median": 17.967578887939453
+    },
+    {
+      "epoch": 18,
+      "loss": 0.7045742508557378,
+      "val_hit_accuracy": 0.9666951753282689,
+      "val_silhouette_accuracy": 0.6253043780748397,
+      "val_texel_err_median": 17.38887596130371
+    },
+    {
+      "epoch": 19,
+      "loss": 0.7005268617552154,
+      "val_hit_accuracy": 0.9671479599537154,
+      "val_silhouette_accuracy": 0.6240123242061323,
+      "val_texel_err_median": 16.78973388671875
+    },
+    {
+      "epoch": 20,
+      "loss": 0.6967513336493044,
+      "val_hit_accuracy": 0.9667454847310962,
+      "val_silhouette_accuracy": 0.625105600556577,
+      "val_texel_err_median": 17.066701889038086
+    },
+    {
+      "epoch": 21,
+      "loss": 0.6934377361920415,
+      "val_hit_accuracy": 0.9673995069678523,
+      "val_silhouette_accuracy": 0.6263976544252845,
+      "val_texel_err_median": 16.618228912353516
+    },
+    {
+      "epoch": 22,
+      "loss": 0.6904009968679778,
+      "val_hit_accuracy": 0.9676510539819893,
+      "val_silhouette_accuracy": 0.6295780947174875,
+      "val_texel_err_median": 16.795551300048828
+    },
+    {
+      "epoch": 23,
+      "loss": 0.6876923280404539,
+      "val_hit_accuracy": 0.9684056950244001,
+      "val_silhouette_accuracy": 0.6262485712865875,
+      "val_texel_err_median": 16.6746768951416
+    },
+    {
+      "epoch": 24,
+      "loss": 0.6851455228961244,
+      "val_hit_accuracy": 0.9678522915932988,
+      "val_silhouette_accuracy": 0.6289817621626994,
+      "val_texel_err_median": 16.09354019165039
+    },
+    {
+      "epoch": 25,
+      "loss": 0.6827658496194956,
+      "val_hit_accuracy": 0.9687578608441918,
+      "val_silhouette_accuracy": 0.6308204542066292,
+      "val_texel_err_median": 16.14180088043213
+    },
+    {
+      "epoch": 26,
+      "loss": 0.6807869224937595,
+      "val_hit_accuracy": 0.9685063138300548,
+      "val_silhouette_accuracy": 0.628882373403568,
+      "val_texel_err_median": 16.16790199279785
+    },
+    {
+      "epoch": 27,
+      "loss": 0.6792028127281033,
+      "val_hit_accuracy": 0.9683050762187453,
+      "val_silhouette_accuracy": 0.6318143417979426,
+      "val_texel_err_median": 16.148090362548828
+    },
+    {
+      "epoch": 28,
+      "loss": 0.6780059669553017,
+      "val_hit_accuracy": 0.9683553856215726,
+      "val_silhouette_accuracy": 0.6325597574914277,
+      "val_texel_err_median": 16.107601165771484
+    },
+    {
+      "epoch": 29,
+      "loss": 0.6770621433472147,
+      "val_hit_accuracy": 0.9684560044272275,
+      "val_silhouette_accuracy": 0.6315658699001143,
+      "val_texel_err_median": 16.118270874023438
+    },
+    {
+      "epoch": 30,
+      "loss": 0.6765375319305731,
+      "val_hit_accuracy": 0.9683050762187453,
+      "val_silhouette_accuracy": 0.6321622024549024,
+      "val_texel_err_median": 16.089902877807617
+    }
+  ]
+}

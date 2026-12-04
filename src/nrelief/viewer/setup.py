@@ -5,10 +5,11 @@ from pathlib import Path
 from ..infra import META_FILE, WEIGHTS_FILE
 
 
-def check_setup(obj_path: Path, model_dir: Path, cache: Path) -> tuple[bool, str]:
+def check_setup(obj_path: Path, model_dir: Path, cache: Path, size: str) -> tuple[bool, str]:
     """Return whether every setup step is done and a report like `setup 1/2` + one line per step.
 
-    `model_dir` must hold this mesh's GPU weights written by `nrelief net train <mesh>`; `cache` is the .npz
+    `model_dir` must hold this mesh's GPU weights of `size`, written by
+    `nrelief net train <mesh> --size <size>` (in <out dir>/<mesh>/<size>/); `cache` is the .npz
     written by `nrelief art bake`, which counts as done only if it is not older than the mesh.
     """
     trained = all((model_dir / f).is_file() for f in (WEIGHTS_FILE, META_FILE))
@@ -21,7 +22,7 @@ def check_setup(obj_path: Path, model_dir: Path, cache: Path) -> tuple[bool, str
     if not trained:
         line += (
             f"  -> run: nrelief net dataset {obj_path} && nrelief net train {obj_path} "
-            f"--out-dir {model_dir.parent}"
+            f"--size {size} --out-dir {model_dir.parent.parent}"
         )
     lines.append(line)
     line = f"  [{'x' if baked else ' '}] bake   {cache}"
