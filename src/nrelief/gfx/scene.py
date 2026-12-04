@@ -9,10 +9,9 @@ from slangpy import math as sm
 
 from ..bake.core import bake
 from .camera import OrbitCamera
+from ..infra import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR
 from .mesh import Mesh
 
-SHADERS_DIR = Path(__file__).parents[3] / "shaders"
-SHADER_PROGRAM_ENTRYPOINT = "gfx.slang"
 RELIEF_LINEAR_STEPS = 256
 RELIEF_RESOLUTION = 1024
 RELIEF_HITS = 4
@@ -105,16 +104,6 @@ def create_relief_textures(
     return depth_maps, color_maps, normal_maps
 
 
-def create_device(net_meta: dict | None = None, **kwargs) -> spy.Device:
-    """A device whose shaders are compiled for the network described by `net_meta` (meta.json of
-    network.gpu.load_gpu_weights): its sizes are compile-time defines of shaders/neural.slang.
-    A ReliefScene with a network must be created on such a device."""
-    from ..network.gpu import shader_defines
-
-    defines = shader_defines(net_meta) if net_meta is not None else {}
-    return spy.Device(compiler_options={"defines": defines}, **kwargs)
-
-
 class ReliefScene:
     """Device-side state shared by the viewer and the profiler: mesh and box buffers, baked
     relief textures, pipelines, and the shader parameter binding."""
@@ -129,9 +118,9 @@ class ReliefScene:
         net: tuple[np.ndarray, dict] | None = None,
     ):
         """`relief_data`: a pre-computed bake (bake.core.load_bake); if None, bake `obj_path` now
-        at `resolution`. `net`: (weights, meta) from network.gpu.load_gpu_weights, enabling
-        RenderMode.NEURAL; without it that mode is unavailable. With a network, `device` must
-        come from create_device(meta) so the shader is compiled for its sizes."""
+        at `resolution`. `net`: (weights, meta) from infra.load_gpu_weights (which checks its sizes
+        against shaders/neuralshading.slang), enabling RenderMode.NEURAL; without it that mode is
+        unavailable. `device` must come from infra.create_device."""
         self.device = device
         program = device.load_program(
             str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", "fragmentMain"]
@@ -169,19 +158,10 @@ class ReliefScene:
         )
         self.sampler = device.create_sampler()  # linear filtering, wrap addressing
 
-        # Neural relief network (shaders/neural.slang). Without one, a 1-float placeholder keeps
-        # the buffer bound (NEURAL isn't in available_modes() then).
+        # Neural relief network (shaders/neuralshading.slang). Without one, a 1-float placeholder
+        # keeps the buffer bound (NEURAL isn't in available_modes() then).
         self.has_net = net is not None
-        weights, meta = net if net is not None else (np.zeros(1, np.float32), None)
-        if meta is not None:
-            from ..network.gpu import shader_defines
-
-            defines = dict(device.desc.compiler_options.defines)
-            if any(defines.get(k) != v for k, v in shader_defines(meta).items()):
-                raise ValueError(
-                    "device shaders are not compiled for this network: create the device with "
-                    "gfx.scene.create_device(meta)"
-                )
+        weights = net[0] if net is not None else np.zeros(1, np.float32)
         self.net_weights = device.create_buffer(
             element_count=len(weights),
             struct_size=4,

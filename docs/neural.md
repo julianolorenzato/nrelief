@@ -27,8 +27,8 @@ uv run nrelief view <mesh>           # R cycles Relief -> Standard -> Neural
 | Dataset labelling kernel | `shaders/dataset.slang`, `src/nrelief/network/dataset.py` |
 | Network (PyTorch) | `src/nrelief/network/net.py` |
 | Training | `src/nrelief/network/train.py` |
-| GPU weight files | `src/nrelief/network/gpu.py` |
-| Network in the shader | `shaders/neural.slang` |
+| GPU weight files, size check | `src/nrelief/infra.py` |
+| Network in the shader (sizes: `NET_FREQS`, `NET_HIDDEN`, `NET_DEPTH`) | `shaders/neuralshading.slang` |
 | Neural render mode | `shaders/gfx.slang` (`RenderMode::Neural`), `src/nrelief/gfx/scene.py` |
 | CLI | `src/nrelief/cli/net.py`, `src/nrelief/cli/view.py` |
 
@@ -166,7 +166,7 @@ Other configurations:
 General formula: `inputs = 6·(1 + 2·freqs)`, sizes `[inputs, hidden × depth, 2]`, and each Linear
 layer has `in·out + out` parameters.
 
-### 3.3 Limits (checked by `gpu.check_config`)
+### 3.3 Limits (of the earlier tiled shader, `neural.slang`)
 
 - `freqs` 0–12.
 - `hidden`: a multiple of 16 (the shader's tile size), up to 128.
@@ -187,7 +187,7 @@ layer has `in·out + out` parameters.
 | Epochs | 30 (≈ 479 steps per epoch, ≈ 14 400 steps in total) |
 | Initialization | PyTorch default |
 | Precision | float32 |
-| Hardware | CPU only (torch 2.15, 4 threads; no CUDA/XPU on this machine) |
+| Hardware | CPU (torch 2.15, 4 threads) |
 | Time per epoch | ≈ 2 s (hidden 64), ≈ 5.5 s (hidden 128) |
 
 ### 4.2 Loss
@@ -261,16 +261,17 @@ Findings:
 - **`meta.json`:** `freqs`, `hidden`, `depth`, the dataset path, epochs and validation metrics.
 - **`checkpoint.pt`:** PyTorch `{config, state}`.
 
-### 5.3 How the shader evaluates the network (`neural.slang`)
+### 5.3 How the shader evaluates the network (`neuralshading.slang`)
 
-- **Compile-time sizes.** `NET_FREQS`, `NET_HIDDEN` and `NET_DEPTH` are preprocessor defines.
-  `gfx/scene.py: create_device(meta)` creates the device with them, and `ReliefScene` refuses a
-  network whose sizes don't match the device.
-- **Tiled layers.** Each layer is computed 16 outputs at a time (`NET_TILE = 16`):
-  - The loop over inputs is a normal loop; the 16 accumulators of the tile are unrolled, so
-    they stay in registers.
-  - The output layer (2 units) uses its own small function.
-- **Correctness.** The shader's outputs match PyTorch on 4096 validation rays: hit decision
+- **Constant sizes.** `NET_FREQS`, `NET_HIDDEN` and `NET_DEPTH` are `static const` in the shader,
+  the single source of truth. `net train` reads them (`infra.shader_net_sizes`, through SlangPy's
+  `netSizes()`), and `infra.load_gpu_weights` refuses a model trained with other sizes.
+- **One network for rendering and training.** `MLP::evaluate` is generic over where the weights
+  come from: `netEval` reads a `StructuredBuffer` (rendering), `netForward` reads a torch tensor
+  through SlangPy, so PyTorch autograd can train the same code.
+- **Layers.** Outputs are unrolled; the loop over inputs is a real loop with a scalar
+  accumulator (the shape Slang's autodiff handles well).
+- **Correctness** (measured with the earlier tiled shader, `neural.slang`). The shader's outputs match PyTorch on 4096 validation rays: hit decision
   agreement 100%, max |logit difference| 1.2 × 10⁻³, max |t difference| 2.3 × 10⁻⁵ (float32
   rounding).
 
@@ -335,7 +336,6 @@ which texel is read.
 - Camera inside the box: the entry point is not on a face, which is outside the training
   distribution.
 - One network per mesh; a network is not reusable across meshes.
-- Training is CPU-only on this machine.
 
 ---
 

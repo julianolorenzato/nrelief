@@ -68,15 +68,13 @@ def train(
     epochs: int = typer.Option(30, min=1, help="Number of training epochs."),
     lr: float = typer.Option(5e-3, help="Initial learning rate (cosine decay to 0)."),
     batch: int = typer.Option(4096, min=1, help="Rays per optimization step."),
-    freqs: int = typer.Option(8, min=0, max=12, help="Frequencies of the ray encoding."),
-    hidden: int = typer.Option(128, min=1, max=128, help="Width of the hidden layers."),
-    depth: int = typer.Option(3, min=1, help="Number of hidden layers."),
     seed: int = typer.Option(0, help="Seed of the init, split and shuffling."),
 ):
     """Train the neural relief search of a mesh on its ray dataset.
 
-    Writes checkpoint.pt and the GPU weights (weights.bin, meta.json) used by the viewer's
-    Neural render mode to --out-dir/<mesh>/."""
+    The network's sizes are the constants in shaders/neuralshading.slang (NET_FREQS, NET_HIDDEN,
+    NET_DEPTH). Writes checkpoint.pt and the GPU weights (weights.bin, meta.json) used by the
+    viewer's Neural render mode to --out-dir/<mesh>/."""
     dataset_path = dataset_dir / f"{mesh_path.stem}.npz"  # same name `net dataset` writes
     if not dataset_path.is_file():
         typer.echo(f"missing {dataset_path}: run `nrelief net dataset {mesh_path}` first")
@@ -86,8 +84,7 @@ def train(
 
     out = out_dir / mesh_path.stem
     run_training(
-        dataset_path, out, epochs=epochs, lr=lr, batch=batch,
-        freqs=freqs, hidden=hidden, depth=depth, seed=seed, log=typer.echo,
+        dataset_path, out, epochs=epochs, lr=lr, batch=batch, seed=seed, log=typer.echo
     )
     typer.echo(f"saved {out}")
 

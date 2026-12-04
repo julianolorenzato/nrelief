@@ -24,15 +24,15 @@ def view(
     import slangpy as spy
 
     from ..bake.core import load_bake
-    from ..gfx.scene import create_device
-    from ..network.gpu import load_gpu_weights
+    from ..infra import create_device, load_gpu_weights
     from ..viewer.window import Viewer
     from ._utils import elapsed
 
-    net = load_gpu_weights(mesh_model)
-    app = spy.App(device=create_device(net[1]))  # shaders compiled for this network's sizes
+    device = create_device()
+    net = load_gpu_weights(mesh_model, device)  # refuses sizes other than the shader's
+    app = spy.App(device=device)
     # The neural network is unrolled into the shader: the first compile can take minutes (the
     # driver's shader cache makes later launches faster).
-    with elapsed("compiling shaders"):
-        _ = Viewer(app, obj_path=obj_path, relief_data=load_bake(cache), net=net)
+    viewer = Viewer(app, obj_path=obj_path, relief_data=load_bake(cache), net=net)
+    print("compiling shaders on first frame...")
     app.run()

@@ -21,6 +21,7 @@ from ..gfx.scene import (
     ReliefScene,
     RenderMode,
 )
+from ..infra import create_device
 
 # (profileStage, label); must match the early-outs in fragmentMain.
 STAGES = [
@@ -49,7 +50,7 @@ class Timing:
 
 class Profiler:
     def __init__(self, obj_path: Path, resolution: int, width: int, height: int):
-        self.device = spy.Device(enable_debug_layers=False)
+        self.device = create_device(enable_debug_layers=False)
         self.scene = ReliefScene(self.device, obj_path, resolution, color_format=COLOR_FORMAT)
         self.color = self.device.create_texture(
             format=COLOR_FORMAT,

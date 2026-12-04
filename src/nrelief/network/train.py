@@ -7,7 +7,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from .gpu import check_config, save_gpu_weights
+from ..infra import create_device, save_gpu_weights, shader_net_sizes
 from .net import Net
 
 VAL_FRACTION = 0.02
@@ -77,15 +77,13 @@ def train(
     epochs: int = 30,
     lr: float = 5e-3,
     batch: int = 4096,
-    freqs: int = 8,
-    hidden: int = 128,
-    depth: int = 3,
     seed: int = 0,
     log=print,
 ) -> dict:
     """Train on `dataset_path` (.npz from `nrelief net dataset`) and write checkpoint.pt,
-    weights.bin and meta.json to `out_dir`. Returns the final validation metrics."""
-    check_config(freqs, hidden, depth)
+    weights.bin and meta.json to `out_dir`. The network's sizes are the constants of
+    shaders/neuralshading.slang. Returns the final validation metrics."""
+    sizes = shader_net_sizes(create_device(enable_debug_layers=False))
     torch.manual_seed(seed)
     data, resolution = load_dataset(dataset_path)
 
@@ -96,7 +94,7 @@ def train(
     tr = {k: v[perm[n_val:]] for k, v in data.items()}
     n_tr = n - n_val
 
-    model = Net(freqs=freqs, hidden=hidden, depth=depth)
+    model = Net(**sizes)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     steps_per_epoch = (n_tr + batch - 1) // batch
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs * steps_per_epoch)
