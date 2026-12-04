@@ -1,9 +1,9 @@
 # nrelief
 
-    uv run nrelief net dataset <mesh>    # -> out/dataset/<mesh>.npz  (rays labelled by the relief search; needs art bake; --csv: also <mesh>.csv)
-    uv run nrelief net train             # -> out/model/{checkpoint.pt, weights.bin, meta.json}
     uv run nrelief art bake <mesh>       # -> out/bake/<mesh>.npz   (--png: also out/bake/debug/*.png)
-    uv run nrelief view <mesh>           # real-time SlangPy window (needs net train + art bake first)
+    uv run nrelief net dataset <mesh>    # -> out/dataset/<mesh>.npz  (rays labelled by the relief search; needs art bake; --csv: also <mesh>.csv)
+    uv run nrelief net train <mesh>      # -> out/model/<mesh>/{checkpoint.pt, weights.bin, meta.json}  (needs net dataset)
+    uv run nrelief view <mesh>           # real-time SlangPy window (needs art bake + net train first; R cycles relief / standard / neural)
     uv run nrelief profile <mesh> --csv out/profile/result.csv
 
 Generated files live under `out/` (git-ignored). To delete them (lists the files and asks first; `-y` skips):

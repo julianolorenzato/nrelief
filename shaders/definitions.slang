@@ -1,7 +1,8 @@
 enum RenderMode
 {
     Relief = 0,
-    Standard = 1
+    Standard = 1,
+    Neural = 2
 }
 
 struct VSIn

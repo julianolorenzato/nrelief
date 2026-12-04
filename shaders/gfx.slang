@@ -1,10 +1,15 @@
 import definitions;
 import relief;
+import neural;
+
+import slang.neural;
 
 // Both modes draw geometry in object space (the mesh's own coordinates); `model` maps it to world.
 //   Standard: the mesh itself.
 //   Relief:   the mesh bounding box [boxMin, boxMax]; per fragment the view ray is marched through
 //             it looking for the solid described by the baked depth layers (src/nrelief/bake/core.py).
+//   Neural:   same box, but the hit along the ray comes from the network (neural.slang) instead of
+//             the search; the rest (layer, texture lookups, shading) is the Relief one.
 float4x4 model;
 float4x4 view;
 float4x4 proj;
@@ -88,6 +93,45 @@ void sampleHit(int layer, float3 q, out float3 albedo, out float3 nrm)
     }
 }
 
+/// Shade the relief hit at ray parameter `hitT` (object-space ray camPos + dir * t; box-space ray
+/// q0 + dq * t): pick the layer, sample albedo and normal, Lambert + ambient, and the hit's depth.
+/// `rasterDepth` is used by the profiling early-outs. Shared by the Relief and Neural modes.
+PSOut shadeHit(float3 dir, float hitT, float3 q0, float3 dq, float rasterDepth)
+{
+    PSOut o;
+    o.depth = rasterDepth;
+    float3 q = saturate(q0 + dq * hitT);
+    int layer = bestLayer(q);
+    if (layer < 0)
+    {
+        count(STAT_LAYER_FAIL, 1);
+        discard;
+    }
+    if (profileStage == 3)
+    {
+        o.color = float4(float(layer) / 12.0, 0.0, 0.0, 1.0);
+        return o;
+    }
+
+    float3 albedo, nObj;
+    sampleHit(layer, q, albedo, nObj);
+    if (profileStage == 4)
+    {
+        o.color = float4(albedo + nObj, 1.0);
+        return o;
+    }
+
+    // Same Lambert diffuse + ambient as Standard.
+    float3 n = normalize(mul((float3x3)normal, nObj));
+    float diffuse = max(dot(n, LIGHT_DIR), 0.0);
+
+    float3 hitObj = camPos + dir * hitT;
+    float4 clip = mul(proj, mul(view, mul(model, float4(hitObj, 1.0))));
+    o.color = float4(albedo * (AMBIENT + diffuse), 1.0);
+    o.depth = clip.z / clip.w; // clip-space z is already in [0, 1] (camera.perspective)
+    return o;
+}
+
 [shader("fragment")]
 PSOut fragmentMain(VSOut data)
 {
@@ -139,36 +183,28 @@ PSOut fragmentMain(VSOut data)
             return o;
         }
 
-        float3 q = saturate(q0 + dq * hitT);
-        int layer = bestLayer(q);
-        if (layer < 0)
-        {
-            count(STAT_LAYER_FAIL, 1);
+        return shadeHit(dir, hitT, q0, dq, data.clip.z);
+    }
+
+    case RenderMode::Neural: {
+        float3 dir = normalize(data.objPos - camPos);
+        float2 tt = intersectBox(camPos, dir);
+        float tStart = max(tt.x, 0.0);
+        float tEnd = tt.y;
+        if (tEnd < tStart)
             discard;
-        }
-        if (profileStage == 3)
-        {
-            o.color = float4(float(layer) / 12.0, 0.0, 0.0, 1.0);
-            return o;
-        }
 
-        float3 albedo, nObj;
-        sampleHit(layer, q, albedo, nObj);
-        if (profileStage == 4)
-        {
-            o.color = float4(albedo + nObj, 1.0);
-            return o;
-        }
+        float3 extent = max(boxMax - boxMin, float3(1e-9));
+        float3 q0 = (camPos - boxMin) / extent;
+        float3 dq = dir / extent;
 
-        // Same Lambert diffuse + ambient as Standard.
-        float3 n = normalize(mul((float3x3)normal, nObj));
-        float diffuse = max(dot(n, LIGHT_DIR), 0.0);
-
-        float3 hitObj = camPos + dir * hitT;
-        float4 clip = mul(proj, mul(view, mul(model, float4(hitObj, 1.0))));
-        o.color = float4(albedo * (AMBIENT + diffuse), 1.0);
-        o.depth = clip.z / clip.w; // clip-space z is already in [0, 1] (camera.perspective)
-        return o;
+        // The network sees the ray as (entry point on the box, unit box-space direction), the
+        // inputs of the dataset (src/nrelief/network/dataset.py).
+        float2 net = netEval(saturate(q0 + dq * tStart), normalize(dq));
+        if (net.x <= 0.0)
+            discard;
+        float hitT = tStart + net.y * (tEnd - tStart);
+        return shadeHit(dir, hitT, q0, dq, data.clip.z);
     }
 
     default:

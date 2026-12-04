@@ -14,7 +14,7 @@ app = typer.Typer(
 OUT_DIR = "out/model"
 DATASET_DIR = "out/dataset"
 BAKE_DIR = "out/bake"  # `nrelief art bake` output (see cli/art.py)
-# Everything `nrelief net train` writes into --out-dir (see network/train.py).
+# Everything `nrelief net train <mesh>` writes into --out-dir/<mesh> (see network/train.py).
 OUTPUT_FILES = ("checkpoint.pt", "weights.bin", "meta.json")
 
 
@@ -60,26 +60,46 @@ def dataset(
 
 @app.command()
 def train(
+    mesh_path: Path = typer.Argument(..., help="Mesh to train for (its dataset must exist)."),
+    dataset_dir: Path = typer.Option(DATASET_DIR, help="Directory written by `net dataset`."),
     out_dir: Path = typer.Option(
-        OUT_DIR, help="Directory for checkpoint.pt, weights.bin and meta.json."
+        OUT_DIR, help="Directory for the model; files go in its <mesh> subfolder."
     ),
-    epochs: int = typer.Option(1, min=1, help="Number of training epochs."),
-    lr: float = typer.Option(1e-3, help="Learning rate."),
+    epochs: int = typer.Option(30, min=1, help="Number of training epochs."),
+    lr: float = typer.Option(5e-3, help="Initial learning rate (cosine decay to 0)."),
+    batch: int = typer.Option(4096, min=1, help="Rays per optimization step."),
+    freqs: int = typer.Option(8, min=0, max=12, help="Frequencies of the ray encoding."),
+    hidden: int = typer.Option(128, min=1, max=128, help="Width of the hidden layers."),
+    depth: int = typer.Option(3, min=1, help="Number of hidden layers."),
+    seed: int = typer.Option(0, help="Seed of the init, split and shuffling."),
 ):
-    """Train the model; save the checkpoint and the GPU weights (weights.bin, meta.json)."""
+    """Train the neural relief search of a mesh on its ray dataset.
+
+    Writes checkpoint.pt and the GPU weights (weights.bin, meta.json) used by the viewer's
+    Neural render mode to --out-dir/<mesh>/."""
+    dataset_path = dataset_dir / f"{mesh_path.stem}.npz"  # same name `net dataset` writes
+    if not dataset_path.is_file():
+        typer.echo(f"missing {dataset_path}: run `nrelief net dataset {mesh_path}` first")
+        raise typer.Exit(1)
+
     from ..network.train import train as run_training  # aliased: this function is `train`
 
-    run_training(out_dir=out_dir, epochs=epochs, lr=lr)
+    out = out_dir / mesh_path.stem
+    run_training(
+        dataset_path, out, epochs=epochs, lr=lr, batch=batch,
+        freqs=freqs, hidden=hidden, depth=depth, seed=seed, log=typer.echo,
+    )
+    typer.echo(f"saved {out}")
 
 
 @app.command()
 def clear(
-    out_dir: Path = typer.Option(OUT_DIR, help="Directory training wrote to."),
+    out_dir: Path = typer.Option(OUT_DIR, help="Directory training wrote to (<mesh> subfolders)."),
     dataset_dir: Path = typer.Option(DATASET_DIR, help="Directory `net dataset` wrote to."),
     yes: bool = typer.Option(False, "--yes", "-y", help="Don't ask to confirm."),
 ):
     """Delete what training and `net dataset` wrote (lists the files and asks first)."""
-    remove_outputs([out_dir / f for f in OUTPUT_FILES], out_dir, yes)
+    remove_outputs([f for name in OUTPUT_FILES for f in out_dir.glob(f"*/{name}")], out_dir, yes)
     remove_outputs(
         [*dataset_dir.glob("*.npz"), *dataset_dir.glob("*.csv")], dataset_dir, yes
     )

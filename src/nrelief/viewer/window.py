@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import slangpy as spy
 
 from ..gfx.scene import COLOR_FORMAT, DEPTH_STENCIL_FORMAT, ReliefScene, RenderMode
@@ -19,7 +20,13 @@ class DragState:
 
 
 class Viewer(spy.AppWindow):
-    def __init__(self, app, obj_path: Path, relief_data: list[dict]):
+    def __init__(
+        self,
+        app,
+        obj_path: Path,
+        relief_data: list[dict],
+        net: tuple[np.ndarray, dict] | None = None,
+    ):
         super().__init__(
             app,
             width=INITIAL_WIDTH,
@@ -30,8 +37,9 @@ class Viewer(spy.AppWindow):
 
         self.rmode: RenderMode = RenderMode.STANDARD
         self.scene = ReliefScene(
-            self.device, obj_path, color_format=COLOR_FORMAT, relief_data=relief_data
+            self.device, obj_path, color_format=COLOR_FORMAT, relief_data=relief_data, net=net
         )
+        print(f"render mode: {self.rmode.name.lower()}  (R: next mode)")
         self.camera = self.scene.make_camera()
         self.drag = DragState()
 
@@ -53,7 +61,9 @@ class Viewer(spy.AppWindow):
 
     def on_keyboard_event(self, event: spy.KeyboardEvent):
         if event.type == spy.KeyboardEventType.key_press and event.key == spy.KeyCode.r:
-            self.rmode = self.rmode.next()
+            modes = self.scene.available_modes()
+            self.rmode = modes[(modes.index(self.rmode) + 1) % len(modes)]
+            print(f"render mode: {self.rmode.name.lower()}")
 
     def on_mouse_event(self, event: spy.MouseEvent):
         if event.type == spy.MouseEventType.button_down and event.button == spy.MouseButton.left:

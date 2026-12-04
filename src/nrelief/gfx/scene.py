@@ -26,10 +26,7 @@ class RenderMode(Enum):
     # Values must match `enum RenderMode` in shaders/definitions.slang.
     RELIEF = 0
     STANDARD = 1
-
-    def next(self):
-        members = list(type(self))
-        return members[(members.index(self) + 1) % len(members)]
+    NEURAL = 2
 
 
 def box_vertices(lo, hi) -> np.ndarray:
@@ -108,6 +105,16 @@ def create_relief_textures(
     return depth_maps, color_maps, normal_maps
 
 
+def create_device(net_meta: dict | None = None, **kwargs) -> spy.Device:
+    """A device whose shaders are compiled for the network described by `net_meta` (meta.json of
+    network.gpu.load_gpu_weights): its sizes are compile-time defines of shaders/neural.slang.
+    A ReliefScene with a network must be created on such a device."""
+    from ..network.gpu import shader_defines
+
+    defines = shader_defines(net_meta) if net_meta is not None else {}
+    return spy.Device(compiler_options={"defines": defines}, **kwargs)
+
+
 class ReliefScene:
     """Device-side state shared by the viewer and the profiler: mesh and box buffers, baked
     relief textures, pipelines, and the shader parameter binding."""
@@ -119,9 +126,12 @@ class ReliefScene:
         resolution: int = RELIEF_RESOLUTION,
         color_format: spy.Format = COLOR_FORMAT,
         relief_data: list[dict] | None = None,
+        net: tuple[np.ndarray, dict] | None = None,
     ):
         """`relief_data`: a pre-computed bake (bake.core.load_bake); if None, bake `obj_path` now
-        at `resolution`."""
+        at `resolution`. `net`: (weights, meta) from network.gpu.load_gpu_weights, enabling
+        RenderMode.NEURAL; without it that mode is unavailable. With a network, `device` must
+        come from create_device(meta) so the shader is compiled for its sizes."""
         self.device = device
         program = device.load_program(
             str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", "fragmentMain"]
@@ -158,6 +168,26 @@ class ReliefScene:
             data=mesh.albedo,
         )
         self.sampler = device.create_sampler()  # linear filtering, wrap addressing
+
+        # Neural relief network (shaders/neural.slang). Without one, a 1-float placeholder keeps
+        # the buffer bound (NEURAL isn't in available_modes() then).
+        self.has_net = net is not None
+        weights, meta = net if net is not None else (np.zeros(1, np.float32), None)
+        if meta is not None:
+            from ..network.gpu import shader_defines
+
+            defines = dict(device.desc.compiler_options.defines)
+            if any(defines.get(k) != v for k, v in shader_defines(meta).items()):
+                raise ValueError(
+                    "device shaders are not compiled for this network: create the device with "
+                    "gfx.scene.create_device(meta)"
+                )
+        self.net_weights = device.create_buffer(
+            element_count=len(weights),
+            struct_size=4,
+            usage=spy.BufferUsage.shader_resource,
+            data=np.ascontiguousarray(weights, dtype=np.float32),
+        )
 
         # Profiling counters (see STAT_* in gfx.slang); only written when profileCounters != 0.
         self.stats = device.create_buffer(
@@ -221,6 +251,9 @@ class ReliefScene:
             depth_stencil=depth_stencil,
         )
 
+    def available_modes(self) -> list[RenderMode]:
+        return [m for m in RenderMode if m != RenderMode.NEURAL or self.has_net]
+
     def make_camera(self) -> OrbitCamera:
         """Camera orbiting the center of the mesh bounding box (world space)."""
         return OrbitCamera(
@@ -232,7 +265,7 @@ class ReliefScene:
         match rmode:
             case RenderMode.STANDARD:
                 return self.pipeline, self.vbuf, self.vertex_count
-            case RenderMode.RELIEF:
+            case RenderMode.RELIEF | RenderMode.NEURAL:
                 return self.relief_pipeline, self.box_vbuf, self.box_vertex_count
 
     def render_pass_desc(
@@ -286,6 +319,7 @@ class ReliefScene:
             cursor.profileStage = profile_stage
             cursor.profileCounters = 1 if profile_counters else 0
             cursor.stats = self.stats
+            cursor.netWeights = self.net_weights
 
             rp.set_render_state(
                 {
