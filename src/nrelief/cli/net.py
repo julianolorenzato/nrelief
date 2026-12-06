@@ -4,7 +4,7 @@ from pathlib import Path
 
 import typer
 
-from ..netsizes import DEFAULT_NET_SIZE, NET_SIZES, size_dir
+from ..config import DEFAULT_NET_SIZE, NET_SIZES, size_dir
 from ._utils import remove_outputs
 
 app = typer.Typer(
@@ -95,7 +95,7 @@ def train(
 ):
     """Train the neural relief search of a mesh on its ray dataset.
 
-    Each --size is one of the shader's network variants (netsizes.NET_SIZES). Writes
+    Each --size is one of the shader's network variants (config.NET_SIZES). Writes
     checkpoint.pt and the GPU weights (weights.bin, meta.json) used by the viewer's Neural and
     Hybrid render modes to --out-dir/<mesh>/<size>/ (`nrelief view --size` loads them)."""
     chosen = list(NET_SIZES) if "all" in sizes else list(dict.fromkeys(sizes))

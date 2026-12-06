@@ -28,7 +28,7 @@ import slangpy as spy
 
 from ..bake.core import load_bake
 from ..gfx.mesh import Mesh
-from ..infra import SHADERS_DIR
+from ..config import SHADERS_DIR
 from ..gfx.scene import PROFILE_FULL, create_relief_textures
 
 SHADER = "dataset.slang"

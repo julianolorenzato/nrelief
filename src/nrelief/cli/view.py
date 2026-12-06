@@ -2,7 +2,7 @@ from pathlib import Path
 
 import typer
 
-from ..netsizes import DEFAULT_NET_SIZE, NET_SIZES, size_dir
+from ..config import DEFAULT_NET_SIZE, NET_SIZES, size_dir
 
 
 def view(
@@ -33,14 +33,15 @@ def view(
     import slangpy as spy
 
     from ..bake.core import load_bake
-    from ..infra import create_device, load_gpu_weights
+    from ..config import load_gpu_weights
+    from ..gfx.device import create_device
     from ..viewer.window import Viewer
     from ._utils import elapsed
 
     net = load_gpu_weights(mesh_model)
     app = spy.App(device=create_device())
     # The neural network is unrolled into the shader: the first compile of each size can take
-    # minutes; later launches reuse it from the disk cache (infra.CACHE_DIR).
+    # minutes; later launches reuse it from the disk cache (config.CACHE_DIR).
+    print("compiling shaders...")
     viewer = Viewer(app, obj_path=obj_path, relief_data=load_bake(cache), net=net)
-    print("compiling shaders on first frame...")
     app.run()

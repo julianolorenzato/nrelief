@@ -6,14 +6,14 @@ enum RenderMode
     Hybrid = 3
 }
 
-struct VSIn
+struct VertexInput
 {
     float3 pos : POSITION;
     float3 nrm : NORMAL;
     float2 uv : TEXCOORD0;
 };
 
-struct VSOut
+struct Interpolants
 {
     float4 clip : SV_Position;
     float3 nrm : NORMAL;
@@ -21,7 +21,7 @@ struct VSOut
     float3 objPos : TEXCOORD1; // position in object space
 };
 
-struct PSOut
+struct FragmentOutput
 {
     float4 color : SV_Target;
     float depth : SV_Depth;

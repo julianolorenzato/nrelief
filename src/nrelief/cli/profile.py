@@ -2,7 +2,7 @@ from pathlib import Path
 
 import typer
 
-from ..netsizes import NET_SIZES, size_dir
+from ..config import NET_SIZES, size_dir
 
 
 def profile(

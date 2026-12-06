@@ -23,8 +23,8 @@ import numpy as np
 from ..bake.core import load_bake
 from ..gfx.camera import OrbitCamera
 from ..gfx.scene import RELIEF_LINEAR_STEPS, STAT_COUNT, ReliefScene, RenderMode
-from ..infra import create_device, load_gpu_weights
-from ..netsizes import size_dir
+from ..config import load_gpu_weights, size_dir
+from ..gfx.device import create_device
 from .gpu import Renderer
 from .quality import COLOR_TOLERANCE, DIFF_GAIN, compare, crop_box, diff_image
 from .stages import profile_stages, search_work

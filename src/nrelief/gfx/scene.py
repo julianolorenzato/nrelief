@@ -9,7 +9,7 @@ from slangpy import math as sm
 
 from ..bake.core import bake
 from .camera import OrbitCamera
-from ..infra import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
+from ..config import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
 from .mesh import Mesh
 
 RELIEF_LINEAR_STEPS = 256
@@ -119,9 +119,9 @@ class ReliefScene:
         net: tuple[np.ndarray, dict] | None = None,
     ):
         """`relief_data`: a pre-computed bake (bake.core.load_bake); if None, bake `obj_path` now
-        at `resolution`. `net`: (weights, meta) from infra.load_gpu_weights, enabling
+        at `resolution`. `net`: (weights, meta) from config.load_gpu_weights, enabling
         RenderMode.NEURAL and HYBRID with the shader of its size (meta["size"]); without it those
-        modes are unavailable. `device` must come from infra.create_device."""
+        modes are unavailable. `device` must come from gfx.device.create_device."""
         self.device = device
         # Only the fragment entry point of this network's size is compiled.
         fragment = fragment_entry(net[1]["size"] if net is not None else None)
@@ -161,17 +161,10 @@ class ReliefScene:
         )
         self.sampler = device.create_sampler()  # linear filtering, wrap addressing
 
-        # Neural relief network (shaders/neuralshading.slang). Without one, a 1-float placeholder
-        # keeps the buffer bound (NEURAL isn't in available_modes() then).
+        # Neural relief network (shaders/neuralshading.slang), uploaded to constant memory on each
+        # draw. Without one, NEURAL isn't in available_modes().
         self.has_net = net is not None
-        weights = net[0] if net is not None else np.zeros(1, np.float32)
         self.net_const = constant_weights(net[0]) if net is not None else None
-        self.net_weights = device.create_buffer(
-            element_count=len(weights),
-            struct_size=4,
-            usage=spy.BufferUsage.shader_resource,
-            data=np.ascontiguousarray(weights, dtype=np.float32),
-        )
 
         # Profiling counters (see STAT_* in gfx.slang); only written when profileCounters != 0.
         self.stats = device.create_buffer(
@@ -304,9 +297,8 @@ class ReliefScene:
             cursor.profileStage = profile_stage
             cursor.profileCounters = 1 if profile_counters else 0
             cursor.stats = self.stats
-            cursor.netWeights = self.net_weights
             if self.net_const is not None:
-                cursor["netConstWeights"].set_data(self.net_const)
+                cursor["netWeights"]["w"].set_data(self.net_const)
 
             rp.set_render_state(
                 {

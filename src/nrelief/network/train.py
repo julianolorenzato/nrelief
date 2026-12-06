@@ -7,8 +7,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ..infra import save_gpu_weights
-from ..netsizes import DEFAULT_NET_SIZE, NET_SIZES, check_size
+from ..config import DEFAULT_NET_SIZE, NET_SIZES, check_size, save_gpu_weights
 from .net import Net
 
 VAL_FRACTION = 0.02
@@ -102,7 +101,7 @@ def train(
     seed: int = 0,
     log=print,
 ) -> dict:
-    """Train a network of `size` (a key of netsizes.NET_SIZES) on `dataset_path` (.npz from
+    """Train a network of `size` (a key of config.NET_SIZES) on `dataset_path` (.npz from
     `nrelief net dataset`) and write checkpoint.pt, weights.bin and meta.json to `out_dir`.
     Returns the final validation metrics."""
     sizes = NET_SIZES[check_size(size)]

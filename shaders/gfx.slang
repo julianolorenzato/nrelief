@@ -39,9 +39,9 @@ static const float HYBRID_FALLBACK_LOGIT = 0.0;  // window empty: full search on
 static const float HYBRID_WINDOW_TEXELS = 64.0;  // half-width of the window, in bake texels
 
 [shader("vertex")]
-VSOut vertexMain(VSIn in)
+Interpolants vertexMain(VertexInput in)
 {
-    VSOut out;
+    Interpolants out;
     out.clip = mul(proj, mul(view, mul(model, float4(in.pos, 1.0))));
     out.nrm = mul((float3x3)normal, in.nrm); // world-space normal
     out.uv = in.uv;
@@ -103,9 +103,9 @@ void sampleHit(int layer, float3 q, out float3 albedo, out float3 nrm)
 /// Shade the relief hit at ray parameter `hitT` (object-space ray camPos + dir * t; box-space ray
 /// q0 + dq * t): pick the layer, sample albedo and normal, Lambert + ambient, and the hit's depth.
 /// `rasterDepth` is used by the profiling early-outs. Shared by the Relief and Neural modes.
-PSOut shadeHit(float3 dir, float hitT, float3 q0, float3 dq, float rasterDepth)
+FragmentOutput shadeHit(float3 dir, float hitT, float3 q0, float3 dq, float rasterDepth)
 {
-    PSOut o;
+    FragmentOutput o;
     o.depth = rasterDepth;
     float3 q = saturate(q0 + dq * hitT);
     int layer = bestLayer(q);
@@ -140,11 +140,11 @@ PSOut shadeHit(float3 dir, float hitT, float3 q0, float3 dq, float rasterDepth)
 }
 
 /// The fragment shader of every mode, with the network of size N for Neural and Hybrid.
-/// Python loads one of the entry points below, picked from the model's size (infra.NET_SIZES):
+/// Python loads one of the entry points below, picked from the model's size (config.NET_SIZES):
 /// only that size is compiled.
-PSOut shade<N : INet>(VSOut data)
+FragmentOutput shade<N : INet>(Interpolants data)
 {
-    PSOut o;
+    FragmentOutput o;
     switch (rmode)
     {
     case RenderMode::Standard: {
@@ -290,10 +290,10 @@ PSOut shade<N : INet>(VSOut data)
 
 // Fragment entry points: without a network (Neural and Hybrid unavailable), and one per size.
 [shader("fragment")]
-PSOut fragmentMain(VSOut data) { return shade<NoNet>(data); }
+FragmentOutput fragmentMain(Interpolants data) { return shade<NoNet>(data); }
 [shader("fragment")]
-PSOut fragmentNet32x2(VSOut data) { return shade<Net32x2>(data); }
+FragmentOutput fragmentNet32x2(Interpolants data) { return shade<Net32x2>(data); }
 [shader("fragment")]
-PSOut fragmentNet48x2(VSOut data) { return shade<Net48x2>(data); }
+FragmentOutput fragmentNet48x2(Interpolants data) { return shade<Net48x2>(data); }
 [shader("fragment")]
-PSOut fragmentNet64x2(VSOut data) { return shade<Net64x2>(data); }
+FragmentOutput fragmentNet64x2(Interpolants data) { return shade<Net64x2>(data); }

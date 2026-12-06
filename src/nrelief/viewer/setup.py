@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ..infra import META_FILE, WEIGHTS_FILE
+from ..config import META_FILE, WEIGHTS_FILE
 
 
 def check_setup(obj_path: Path, model_dir: Path, cache: Path, size: str) -> tuple[bool, str]:

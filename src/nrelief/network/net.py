@@ -2,7 +2,7 @@
 
 The same network runs in the fragment shader (shaders/neuralshading.slang, `netEval`): any change
 to the encoding or the layer layout here must be mirrored there. Its sizes are one of
-netsizes.NET_SIZES, each a `MLP<FREQS, HIDDEN, DEPTH>` typealias in the shader.
+config.NET_SIZES, each a `MLP<FREQS, HIDDEN, DEPTH>` typealias in the shader.
 """
 
 import math
