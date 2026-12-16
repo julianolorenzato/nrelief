@@ -29,7 +29,7 @@ uv run nrelief view <mesh>           # --size (required) picks the model; R cycl
 | Training (PyTorch + SlangPy on CUDA, calls the shader's `netForward<size>`) | `src/nrelief/network/train.py` |
 | Network sizes, model folders, GPU weight files, size check, fragment entry per size | `src/nrelief/config.py` |
 | The network, the only definition (`MLP<FREQS, HIDDEN, DEPTH>`, `Net32x2`…) | `shaders/neuralshading.slang` |
-| Neural render mode | `shaders/gfx.slang` (`RenderMode::Neural`), `src/nrelief/gfx/scene.py` |
+| Neural render mode | `shaders/gfx.slang` (`RenderMode::Neural`), `src/nrelief/profiler/scene.py` |
 | CLI | `src/nrelief/cli/net.py`, `src/nrelief/cli/view.py` |
 
 ---

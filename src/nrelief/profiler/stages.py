@@ -9,7 +9,7 @@ with `profileCounters` on counts the work each stage does.
 import numpy as np
 
 from ..gfx.camera import OrbitCamera
-from ..gfx.scene import PROFILE_FULL, STAT_COUNT, ReliefScene, RenderMode
+from .scene import PROFILE_FULL, STAT_COUNT, ReliefScene, RenderMode
 from .gpu import Renderer
 
 # (profileStage, label); must match the early-outs in gfx.slang's shade().

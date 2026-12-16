@@ -3,6 +3,7 @@ from pathlib import Path
 import typer
 
 from ..config import NetSize, size_dir
+from ._utils import warn_deprecated
 
 
 def profile(
@@ -31,10 +32,11 @@ def profile(
         True, help="Save each view's renders and difference images to <out>/<mesh>/images/."
     ),
 ):
-    """Benchmark a mesh's network sizes in one run: GPU speed of each mode, image quality of
+    """DEPRECATED. Benchmark a mesh's network sizes in one run: GPU speed of each mode, image quality of
     Neural and Hybrid against Relief, Hybrid's search work, training and validation metrics, and
     the per-stage cost of the relief search. Writes report.md (tables), results.json, timings.csv
     and images/ to --out-dir/<mesh>/."""
+    warn_deprecated("profile")
     if not sizes:
         chosen = [s for s in NetSize
                   if (size_dir(model_dir, obj_path.stem, s) / "meta.json").is_file()]

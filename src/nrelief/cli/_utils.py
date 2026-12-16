@@ -10,6 +10,14 @@ from pathlib import Path
 import typer
 
 
+def warn_deprecated(command: str) -> None:
+    """Tell the user `command` is deprecated (it still runs)."""
+    typer.secho(
+        f"warning: `nrelief {command}` is deprecated: it still works but is no longer developed",
+        fg=typer.colors.YELLOW, err=True,
+    )
+
+
 def remove_outputs(files: list[Path], out_dir: Path, yes: bool) -> None:
     """List the existing `files`, ask for confirmation (unless `yes`) and delete them.
 

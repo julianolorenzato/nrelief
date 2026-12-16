@@ -7,7 +7,7 @@ from .profile import profile
 from .view import view
 
 app = typer.Typer(
-    help="NRelief: train a neural relief model, bake, view and profile meshes.",
+    help="NRelief: bake and view relief meshes (`net` and `profile` are deprecated).",
     no_args_is_help=True,
 )
 

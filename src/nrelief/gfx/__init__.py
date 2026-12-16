@@ -1,5 +1,4 @@
-"""Internal rendering helpers (mesh loading, relief scene, camera).
+"""Internal rendering helpers (mesh loading, camera, relief textures, device).
 
-Used by the viewer and profiler; must not import from them. The relief scene uses the bake
-algorithm from nrelief.bake.core.
+Used by the viewer, the profiler and the dataset; must not import from them.
 """

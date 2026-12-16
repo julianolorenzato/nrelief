@@ -5,10 +5,10 @@ from pathlib import Path
 import typer
 
 from ..config import NetSize, size_dir
-from ._utils import remove_outputs
+from ._utils import remove_outputs, warn_deprecated
 
 app = typer.Typer(
-    help="Neural network: generate its dataset, train it, or clear what they wrote.",
+    help="DEPRECATED. Neural network: generate its dataset, train it, or clear what they wrote.",
     no_args_is_help=True,
 )
 
@@ -44,10 +44,11 @@ def dataset(
         10_000, min=0, help="Rays written to the CSV (0 = all; large datasets make huge files)."
     ),
 ):
-    """Sample rays entering the mesh box and label them with the shader's relief search.
+    """DEPRECATED. Sample rays entering the mesh box and label them with the shader's relief search.
 
     Part of the rays (--boundary-fraction) are drawn near silhouettes: rays whose hit label
     flips when perturbed by up to --boundary-texels texels."""
+    warn_deprecated("net dataset")
     cache = bake_dir / f"{mesh_path.stem}.npz"  # same name `nrelief art bake` writes
     if not cache.is_file():
         typer.echo(f"missing {cache}: run `nrelief art bake {mesh_path}` first")
@@ -91,12 +92,12 @@ def train(
     batch: int = typer.Option(4096, min=1, help="Rays per optimization step."),
     seed: int = typer.Option(0, help="Seed of the init, split and shuffling."),
 ):
-    """Train the neural relief search of a mesh on its ray dataset.
+    """DEPRECATED. Train the neural relief search of a mesh on its ray dataset.
 
     Each --size is one of the shader's network variants (config.NetSize), trained from the
     shader's own code (SlangPy on CUDA). Writes the weights (weights.bin, meta.json) used by the
-    viewer's Neural and Hybrid render modes to --out-dir/<mesh>/<size>/ (`nrelief view --size`
-    loads them)."""
+    profiler's Neural and Hybrid render modes to --out-dir/<mesh>/<size>/."""
+    warn_deprecated("net train")
     dataset_path = dataset_dir / f"{mesh_path.stem}.npz"  # same name `net dataset` writes
     if not dataset_path.is_file():
         typer.echo(f"missing {dataset_path}: run `nrelief net dataset {mesh_path}` first")

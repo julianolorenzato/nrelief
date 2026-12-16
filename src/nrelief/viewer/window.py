@@ -12,7 +12,8 @@ from slangpy import math as sm
 from ..bake.core import bake
 from ..gfx.camera import OrbitCamera
 from ..gfx.mesh import Mesh
-from ..config import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
+from ..config import NO_NET_FRAGMENT, SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR
+from ..gfx.textures import PROFILE_FULL, RELIEF_HITS, create_relief_textures
 
 TITLE = "Neural Relief Mapping"
 INITIAL_WIDTH = 800
@@ -21,7 +22,6 @@ INITIAL_HEIGHT = 600
 # Swapchain format, fixed when the window is created so the pipelines can be built in __init__.
 COLOR_FORMAT = spy.Format.bgra8_unorm_srgb
 DEPTH_STENCIL_FORMAT = spy.Format.d32_float_s8_uint
-RELIEF_HITS = 4
 RELIEF_LINEAR_STEPS = 256
 RELIEF_RESOLUTION = 1024
 # Weight of the newest frame in the averaged times shown in the overlay: smooths the jitter of
@@ -30,15 +30,14 @@ FRAME_TIME_SMOOTHING = 0.05
 # GPU timestamps are read this many frames after they were written, so reading them never waits
 # for the GPU (it runs at most a few frames behind the CPU).
 GPU_TIMER_FRAMES = 8
-MODE_LABELS = {"RELIEF": "Relief", "STANDARD": "Standard", "NEURAL": "Neural", "HYBRID": "Hybrid"}
+MODE_LABELS = {"RELIEF": "Relief", "STANDARD": "Standard"}
 
 
 class RenderMode(Enum):
-    # Values must match `enum RenderMode` in shaders/definitions.slang.
+    # Values must match `enum RenderMode` in shaders/definitions.slang. The shader's Neural and
+    # Hybrid modes need a trained network and are not offered by the viewer.
     RELIEF = 0
     STANDARD = 1
-    NEURAL = 2
-    HYBRID = 3
 
     def next(self) -> RenderMode:
         """The mode after this one, wrapping around."""
@@ -66,56 +65,12 @@ def _box_vertices(lo, hi) -> np.ndarray:
     return np.ascontiguousarray(np.hstack([c[idx], np.zeros((36, 5), np.float32)]))
 
 
-def _upload_relief_textures(
-    device: spy.Device, relief_data: list[dict]
-) -> tuple[spy.Texture, spy.Texture, spy.Texture]:
-    depth0 = relief_data[0]["depth"]
-    resolution = depth0.shape[0]
-    if depth0.shape[2] != RELIEF_HITS:
-        raise ValueError(
-            f"bake has {depth0.shape[2]} hits per texel, the shader needs {RELIEF_HITS}: "
-            f"re-bake with --max-hits {RELIEF_HITS}"
-        )
-    depth_maps = device.create_texture(
-        type=spy.TextureType.texture_2d_array,
-        format=spy.Format.rgba32_float,
-        width=resolution, height=resolution,
-        array_length=3,
-        usage=spy.TextureUsage.shader_resource,
-    )
-    color_maps = device.create_texture(
-        type=spy.TextureType.texture_2d_array,
-        format=spy.Format.rgba8_unorm_srgb,
-        width=resolution, height=resolution,
-        array_length=3 * RELIEF_HITS,
-        usage=spy.TextureUsage.shader_resource,
-    )
-    normal_maps = device.create_texture(
-        type=spy.TextureType.texture_2d_array,
-        format=spy.Format.rgba8_unorm,
-        width=resolution, height=resolution,
-        array_length=3 * RELIEF_HITS,
-        usage=spy.TextureUsage.shader_resource,
-    )
-    for i in range(3):
-        depth_maps.copy_from_numpy(relief_data[i]["depth"], layer=i)
-        albedo = relief_data[i]["albedo"]
-        if albedo is not None:
-            for k in range(albedo.shape[2]):
-                color_maps.copy_from_numpy(np.ascontiguousarray(albedo[:, :, k]), layer=i * RELIEF_HITS + k)
-        normal = relief_data[i]["normal"]
-        for k in range(normal.shape[2]):
-            normal_maps.copy_from_numpy(np.ascontiguousarray(normal[:, :, k]), layer=i * RELIEF_HITS + k)
-    return depth_maps, color_maps, normal_maps
-
-
 class Viewer(spy.AppWindow):
     def __init__(
         self,
         app,
         obj_path: Path,
         relief_data: list[dict],
-        net: tuple[np.ndarray, dict],
     ):
         super().__init__(
             app,
@@ -140,20 +95,16 @@ class Viewer(spy.AppWindow):
         self._frame_time = 0.0  # seconds, exponential moving average
         self._gpu_time = 0.0  # seconds, exponential moving average
         self._frame_index = 0
-        self._net_label = f"  (net {net[1]['size']})"
 
         device = self.device
-        self._net_const = constant_weights(net[0])  # uploaded to constant memory on each draw
-
-        # Only the fragment entry point of this network's size is compiled.
-        fragment = fragment_entry(net[1]["size"])
+        # The fragment entry point without a network (Relief and Standard only).
         self._program = device.load_program(
-            str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", fragment]
+            str(SHADERS_DIR / SHADER_PROGRAM_ENTRYPOINT), ["vertexMain", NO_NET_FRAGMENT]
         )
 
         mesh = Mesh(obj_path)
         relief_data = relief_data or bake(mesh=mesh, max_hits=RELIEF_HITS, resolution=RELIEF_RESOLUTION)
-        self._depth_maps, self._color_maps, self._normal_maps = _upload_relief_textures(device, relief_data)
+        self._depth_maps, self._color_maps, self._normal_maps = create_relief_textures(device, relief_data)
 
         self._model_mat = spy.float4x4.identity()
         self._model_inv_mat = sm.inverse(self._model_mat)
@@ -244,7 +195,7 @@ class Viewer(spy.AppWindow):
         match self.rmode:
             case RenderMode.STANDARD:
                 pipeline, vbuf, count = self._pipeline, self._vbuf, self._vertex_count
-            case RenderMode.RELIEF | RenderMode.NEURAL | RenderMode.HYBRID:
+            case RenderMode.RELIEF:
                 pipeline, vbuf, count = self._relief_pipeline, self._box_vbuf, self._box_vertex_count
 
         render_pass = {
@@ -276,10 +227,9 @@ class Viewer(spy.AppWindow):
             cursor.depthMaps = self._depth_maps
             cursor.colorMaps = self._color_maps
             cursor.normalMaps = self._normal_maps
-            cursor.profileStage = 99  # PROFILE_FULL: run the whole shader
+            cursor.profileStage = PROFILE_FULL
             cursor.profileCounters = 0
             cursor.stats = self._stats
-            cursor["netWeights"]["w"].set_data(self._net_const)
             rp.set_render_state({
                 "vertex_buffers": [{"buffer": vbuf}],
                 "viewports": [spy.Viewport.from_size(w, h)],
@@ -331,7 +281,7 @@ class Viewer(spy.AppWindow):
             self._frame_time = self._smooth(self._frame_time, now - self._last_frame)
             gpu = f"{1000.0 * self._gpu_time:.3f} ms" if self._gpu_time else "..."
             self._stats_text.text = (
-                f"Mode: {MODE_LABELS[self.rmode.name]}{self._net_label}\n"
+                f"Mode: {MODE_LABELS[self.rmode.name]}\n"
                 f"GPU draw: {gpu}\n"
                 f"Frame: {1000.0 * self._frame_time:.2f} ms ({1.0 / self._frame_time:.0f} fps)"
             )

@@ -1,3 +1,6 @@
+"""The relief scene the profiler draws offscreen: mesh and box buffers, baked relief textures,
+pipelines and the shader parameter binding. Only the profiler uses it (the viewer has its own)."""
+
 from __future__ import annotations
 
 from enum import Enum
@@ -8,16 +11,15 @@ import slangpy as spy
 from slangpy import math as sm
 
 from ..bake.core import bake
-from .camera import OrbitCamera
 from ..config import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
-from .mesh import Mesh
+from ..gfx.camera import OrbitCamera
+from ..gfx.mesh import Mesh
+from ..gfx.textures import PROFILE_FULL, RELIEF_HITS, create_relief_textures
 
 RELIEF_LINEAR_STEPS = 256
 RELIEF_RESOLUTION = 1024
-RELIEF_HITS = 4
 COLOR_FORMAT = spy.Format.bgra8_unorm_srgb
 DEPTH_STENCIL_FORMAT = spy.Format.d32_float_s8_uint
-PROFILE_FULL = 99  # profileStage value that runs the whole relief shader
 STAT_COUNT = 14  # must match STAT_COUNT in shaders/relief.slang
 
 
@@ -47,66 +49,8 @@ def box_vertices(lo, hi) -> np.ndarray:
     return np.ascontiguousarray(np.hstack([c[idx], np.zeros((36, 5), np.float32)]))
 
 
-def create_relief_textures(
-    device: spy.Device, relief_data: list[dict]
-) -> tuple[spy.Texture, spy.Texture, spy.Texture]:
-    """Upload a bake (bake.core.bake / load_bake) as the depth, color and normal texture arrays
-    the relief shaders read (see shaders/relief.slang and gfx.slang)."""
-    depth0 = relief_data[0]["depth"]
-    resolution = depth0.shape[0]
-    if depth0.shape[2] != RELIEF_HITS:
-        raise ValueError(
-            f"bake has {depth0.shape[2]} hits per texel, the shader needs {RELIEF_HITS}: "
-            f"re-bake with --max-hits {RELIEF_HITS}"
-        )
-
-    depth_maps = device.create_texture(
-        type=spy.TextureType.texture_2d_array,
-        format=spy.Format.rgba32_float,
-        height=resolution,
-        width=resolution,
-        array_length=3,
-        usage=spy.TextureUsage.shader_resource,
-    )
-    color_maps = device.create_texture(
-        type=spy.TextureType.texture_2d_array,
-        format=spy.Format.rgba8_unorm_srgb,
-        height=resolution,
-        width=resolution,
-        array_length=3 * RELIEF_HITS,
-        usage=spy.TextureUsage.shader_resource,
-    )
-    # Normais: dado linear, não sRGB.
-    normal_maps = device.create_texture(
-        type=spy.TextureType.texture_2d_array,
-        format=spy.Format.rgba8_unorm,
-        height=resolution,
-        width=resolution,
-        array_length=3 * RELIEF_HITS,
-        usage=spy.TextureUsage.shader_resource,
-    )
-
-    for i in range(3):
-        depth_maps.copy_from_numpy(relief_data[i]["depth"], layer=i)
-
-        # Albedo (res, res, max_hits, 4): uma camada do array por (eixo, hit).
-        albedo = relief_data[i]["albedo"]
-        if albedo is not None:
-            for k in range(albedo.shape[2]):
-                color_maps.copy_from_numpy(
-                    np.ascontiguousarray(albedo[:, :, k]), layer=i * RELIEF_HITS + k
-                )
-
-        normal = relief_data[i]["normal"]
-        for k in range(normal.shape[2]):
-            normal_maps.copy_from_numpy(
-                np.ascontiguousarray(normal[:, :, k]), layer=i * RELIEF_HITS + k
-            )
-    return depth_maps, color_maps, normal_maps
-
-
 class ReliefScene:
-    """Device-side state shared by the viewer and the profiler: mesh and box buffers, baked
+    """Device-side state of the profiler's offscreen renders: mesh and box buffers, baked
     relief textures, pipelines, and the shader parameter binding."""
 
     def __init__(

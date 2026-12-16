@@ -6,7 +6,7 @@ import numpy as np
 import slangpy as spy
 
 from ..gfx.camera import OrbitCamera
-from ..gfx.scene import (
+from .scene import (
     COLOR_FORMAT,
     DEPTH_STENCIL_FORMAT,
     PROFILE_FULL,

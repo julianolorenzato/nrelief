@@ -38,8 +38,8 @@ struct TensorWeights : IWeights
     float get(int i) { return t.load_uniform(int1(i)); }
 }
 
-/// Rendering: the trained weights, in a constant buffer filled by gfx/scene.py and
-/// viewer/window.py. 4096 float4 (64 KiB, the limit of one constant buffer) is
+/// Rendering: the trained weights, in a constant buffer filled by profiler/scene.py.
+/// 4096 float4 (64 KiB, the limit of one constant buffer) is
 /// config.NET_CONSTANT_FLOATS; four weights per float4, since every array element takes 16 bytes.
 struct NetWeights
 {

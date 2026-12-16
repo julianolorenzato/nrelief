@@ -22,7 +22,7 @@ import numpy as np
 
 from ..bake.core import load_bake
 from ..gfx.camera import OrbitCamera
-from ..gfx.scene import RELIEF_LINEAR_STEPS, STAT_COUNT, ReliefScene, RenderMode
+from .scene import RELIEF_LINEAR_STEPS, STAT_COUNT, ReliefScene, RenderMode
 from ..config import NetSize, load_gpu_weights, size_dir
 from ..gfx.device import create_device
 from .gpu import Renderer
