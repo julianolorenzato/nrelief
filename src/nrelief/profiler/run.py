@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..bake.core import load_bake
+from ..core.cache import load_bake
 from ..gfx.camera import OrbitCamera
 from .scene import RELIEF_LINEAR_STEPS, STAT_COUNT, ReliefScene, RenderMode
 from ..config import NetSize, load_gpu_weights, size_dir

@@ -24,8 +24,8 @@ from pathlib import Path
 import numpy as np
 import slangpy as spy
 
-from ..bake.core import load_bake
-from ..gfx.mesh import Mesh
+from ..core.cache import load_bake
+from ..core.mesh import Mesh
 from ..config import SHADERS_DIR
 from ..gfx.textures import PROFILE_FULL, create_relief_textures
 

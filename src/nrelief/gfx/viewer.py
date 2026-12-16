@@ -9,11 +9,11 @@ import numpy as np
 import slangpy as spy
 from slangpy import math as sm
 
-from ..bake.core import bake
-from ..gfx.camera import OrbitCamera
-from ..gfx.mesh import Mesh
 from ..config import NO_NET_FRAGMENT, SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR
-from ..gfx.textures import PROFILE_FULL, RELIEF_HITS, create_relief_textures
+from ..core.bake import bake
+from ..core.mesh import Mesh
+from .camera import OrbitCamera
+from .textures import PROFILE_FULL, RELIEF_HITS, create_relief_textures
 
 TITLE = "Neural Relief Mapping"
 INITIAL_WIDTH = 800

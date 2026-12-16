@@ -12,7 +12,7 @@ app = typer.Typer(
 )
 
 OUT_DIR = "out/bake"
-# Debug PNGs written by `--png` into out_dir/DEBUG_DIR (see bake/debug.py); their names don't
+# Debug PNGs written by `--png` into out_dir/DEBUG_DIR (see core/debug.py); their names don't
 # include the mesh.
 DEBUG_DIR = "debug"
 DEBUG_PNGS = ("depth_axis*_hit*.png", "albedo_axis*_hit*.png", "normal_axis*_hit*.png")
@@ -31,9 +31,9 @@ def bake(
     ),
 ):
     """Bake depth layers per axis and save the .npz cache used by `view`."""
-    from ..bake.core import bake as bake_layers  # aliased: this function is `bake`
-    from ..bake.core import save_bake
-    from ..gfx.mesh import Mesh
+    from ..core.bake import bake as bake_layers  # aliased: this function is `bake`
+    from ..core.cache import save_bake
+    from ..core.mesh import Mesh
 
     layers = bake_layers(Mesh(mesh_path), resolution=res, max_hits=max_hits)
 
@@ -43,7 +43,7 @@ def bake(
     typer.echo(f"saved {cache}")
 
     if png:
-        from ..bake.debug import export_png
+        from ..core.debug import export_png
 
         debug_dir = out_dir / DEBUG_DIR
         saved = export_png(layers, debug_dir)

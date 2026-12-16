@@ -10,10 +10,10 @@ import numpy as np
 import slangpy as spy
 from slangpy import math as sm
 
-from ..bake.core import bake
+from ..core.bake import bake
 from ..config import SHADER_PROGRAM_ENTRYPOINT, SHADERS_DIR, constant_weights, fragment_entry
 from ..gfx.camera import OrbitCamera
-from ..gfx.mesh import Mesh
+from ..core.mesh import Mesh
 from ..gfx.textures import PROFILE_FULL, RELIEF_HITS, create_relief_textures
 
 RELIEF_LINEAR_STEPS = 256
@@ -62,7 +62,7 @@ class ReliefScene:
         relief_data: list[dict] | None = None,
         net: tuple[np.ndarray, dict] | None = None,
     ):
-        """`relief_data`: a pre-computed bake (bake.core.load_bake); if None, bake `obj_path` now
+        """`relief_data`: a pre-computed bake (core.cache.load_bake); if None, bake `obj_path` now
         at `resolution`. `net`: (weights, meta) from config.load_gpu_weights, enabling
         RenderMode.NEURAL and HYBRID with the shader of its size (meta["size"]); without it those
         modes are unavailable. `device` must come from gfx.device.create_device."""

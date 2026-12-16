@@ -10,7 +10,7 @@ PROFILE_FULL = 99  # profileStage value that runs the whole relief shader
 def create_relief_textures(
     device: spy.Device, relief_data: list[dict]
 ) -> tuple[spy.Texture, spy.Texture, spy.Texture]:
-    """Upload a bake (bake.core.bake / load_bake) as the depth, color and normal texture arrays
+    """Upload a bake (core.bake.bake / core.cache.load_bake) as the depth, color and normal texture arrays
     the relief shaders read (see shaders/relief.slang and gfx.slang)."""
     depth0 = relief_data[0]["depth"]
     resolution = depth0.shape[0]

@@ -7,7 +7,7 @@ import open3d as o3d
 
 
 def export_png(layers, out_dir: Path) -> int:
-    """Save one PNG per axis and layer of a bake (bake.core.bake); return how many were saved.
+    """Save one PNG per axis and layer of a bake (core.bake.bake); return how many were saved.
 
     depth_axis{a}_hit{k}.png is 16-bit; albedo/normal_axis{a}_hit{k}.png are RGBA 8-bit.
     Lossy (quantized depth and normals): the .npz cache is the real output.
