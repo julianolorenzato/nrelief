@@ -1,0 +1,33 @@
+[project]
+name = "nrelief"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "julianolorenzato", email = "julianolorenzato@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "torch",
+    "numpy",
+    "slangpy[torch]>=0.43.1",
+    "typer>=0.29.1",
+    "open3d>=0.20.0",
+    "numba>=0.68.1",
+]
+
+[tool.uv.extra-build-dependencies]
+# slangpy-torch (from slangpy[torch]) is compiled against PyTorch at install time: build it with
+# the same torch version the project runs.
+slangpy-torch = [{ requirement = "torch", match-runtime = true }]
+
+[tool.ruff]
+line-length = 100
+lint.ignore = ["B008"]
+
+[project.scripts]
+nrelief = "nrelief.cli:app"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"

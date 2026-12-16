@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# SlangPy API docs (local reference only)
+docs/slangpy-api/
+
+# Local assets
+assets/
+
+# Generated outputs (bake, dataset, models, cache, profile, figures)
+out/
