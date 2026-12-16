@@ -6,28 +6,6 @@ from .mesh import Mesh
 from .raster import raster_axis
 
 
-def _sample(tex, uvs, valid):
-    """Amostra tex (H, W, 4) uint8 em uvs (..., 2), bilinear com wrap.
-
-    Mesma convenção do viewer: V do OBJ aponta para cima, linha 0 da imagem é o topo.
-    Onde valid é False o resultado é (0, 0, 0, 0).
-    """
-    h, w = tex.shape[:2]
-    x = uvs[..., 0] * w - 0.5
-    y = (1.0 - uvs[..., 1]) * h - 0.5
-    x0, y0 = np.floor(x), np.floor(y)
-    fx, fy = (x - x0)[..., None], (y - y0)[..., None]
-    x0 = x0.astype(np.int64) % w
-    y0 = y0.astype(np.int64) % h
-    x1, y1 = (x0 + 1) % w, (y0 + 1) % h
-    t = tex.astype(np.float32)
-    top = t[y0, x0] * (1 - fx) + t[y0, x1] * fx
-    bot = t[y1, x0] * (1 - fx) + t[y1, x1] * fx
-    out = np.rint(top * (1 - fy) + bot * fy).astype(np.uint8)
-    out[~valid] = 0
-    return out
-
-
 def bake(mesh: Mesh, resolution, max_hits):
     # Bounding Box Calculation
     lo = mesh.pos.min(axis=0)
@@ -78,6 +56,28 @@ def bake(mesh: Mesh, resolution, max_hits):
         result.append(_axis_result(mesh, axis, layers, faces, facings, bary))
 
     return result
+
+
+def _sample(tex, uvs, valid):
+    """Amostra tex (H, W, 4) uint8 em uvs (..., 2), bilinear com wrap.
+
+    Mesma convenção do viewer: V do OBJ aponta para cima, linha 0 da imagem é o topo.
+    Onde valid é False o resultado é (0, 0, 0, 0).
+    """
+    h, w = tex.shape[:2]
+    x = uvs[..., 0] * w - 0.5
+    y = (1.0 - uvs[..., 1]) * h - 0.5
+    x0, y0 = np.floor(x), np.floor(y)
+    fx, fy = (x - x0)[..., None], (y - y0)[..., None]
+    x0 = x0.astype(np.int64) % w
+    y0 = y0.astype(np.int64) % h
+    x1, y1 = (x0 + 1) % w, (y0 + 1) % h
+    t = tex.astype(np.float32)
+    top = t[y0, x0] * (1 - fx) + t[y0, x1] * fx
+    bot = t[y1, x0] * (1 - fx) + t[y1, x1] * fx
+    out = np.rint(top * (1 - fy) + bot * fy).astype(np.uint8)
+    out[~valid] = 0
+    return out
 
 
 def _axis_result(mesh: Mesh, axis, layers, faces, facings, bary):

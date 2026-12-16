@@ -3,41 +3,9 @@
 import numba as nb
 import numpy as np
 
-
 # Hits mais próximos que isso, em fração da espessura da caixa, são a mesma superfície
 # (triângulos que compartilham uma aresta) ou uma dobra de espessura zero.
 HIT_MERGE_EPS = 2e-4
-
-
-@nb.njit(cache=True)
-def _remove(zs, face, bary, facing, mixed, n, i, m):
-    """Remove os hits i..i+m-1 da lista (de tamanho n) de um raio; devolve o novo tamanho."""
-    for j in range(i, n - m):
-        zs[j] = zs[j + m]
-        face[j] = face[j + m]
-        bary[j, 0] = bary[j + m, 0]
-        bary[j, 1] = bary[j + m, 1]
-        facing[j] = facing[j + m]
-        mixed[j] = mixed[j + m]
-    for j in range(n - m, n):
-        zs[j] = np.inf
-        face[j] = -1
-    return n - m
-
-
-@nb.njit(cache=True)
-def _fill_thinnest_gap(zs, face, bary, facing, mixed, n):
-    """Remove o vão de ar mais fino, o par (saída, próxima entrada) mais próximo, juntando as
-    duas fatias de sólido. Os demais hits mantêm a paridade dentro/fora: só se preenche ar,
-    nunca se apaga sólido (os outros dois eixos ainda podem rejeitar o ar preenchido, mas nada
-    traz de volta uma fatia apagada). Devolve o novo tamanho (n se não há vão, n < 3)."""
-    best = -1
-    for i in range(1, n - 1, 2):
-        if best < 0 or zs[i + 1] - zs[i] < zs[best + 1] - zs[best]:
-            best = i
-    if best < 0:
-        return n
-    return _remove(zs, face, bary, facing, mixed, n, best, 2)
 
 
 @nb.njit(cache=True)
@@ -123,13 +91,22 @@ def raster_axis(tris, resolution, max_hits):
                     dropped = False
                     for i in range(n):
                         if mixed[y, x, i]:
-                            n = _remove(zs[y, x], cface[y, x], cbary[y, x], facing[y, x],
-                                        mixed[y, x], n, i, 1)
+                            n = _remove(
+                                zs[y, x],
+                                cface[y, x],
+                                cbary[y, x],
+                                facing[y, x],
+                                mixed[y, x],
+                                n,
+                                i,
+                                1,
+                            )
                             dropped = True
                             break
                     if not dropped:
-                        n = _fill_thinnest_gap(zs[y, x], cface[y, x], cbary[y, x],
-                                               facing[y, x], mixed[y, x], n)
+                        n = _fill_thinnest_gap(
+                            zs[y, x], cface[y, x], cbary[y, x], facing[y, x], mixed[y, x], n
+                        )
                 count[y, x] = n
 
     # Descarta os hits rasantes e reduz cada raio a max_hits preenchendo os vãos mais finos.
@@ -149,8 +126,9 @@ def raster_axis(tris, resolution, max_hits):
                 facing[y, x, n] = facing[y, x, i]
                 n += 1
             while n > max_hits:
-                reduced = _fill_thinnest_gap(zs[y, x], cface[y, x], cbary[y, x],
-                                             facing[y, x], mixed[y, x], n)
+                reduced = _fill_thinnest_gap(
+                    zs[y, x], cface[y, x], cbary[y, x], facing[y, x], mixed[y, x], n
+                )
                 if reduced == n:  # sem vão para preencher (max_hits < 2): corta
                     n = max_hits
                     break
@@ -161,3 +139,34 @@ def raster_axis(tris, resolution, max_hits):
                 facings[y, x, k] = facing[y, x, k]
                 bary[y, x, k] = cbary[y, x, k]
     return layers, faces, facings, bary
+
+
+@nb.njit(cache=True)
+def _remove(zs, face, bary, facing, mixed, n, i, m):
+    """Remove os hits i..i+m-1 da lista (de tamanho n) de um raio; devolve o novo tamanho."""
+    for j in range(i, n - m):
+        zs[j] = zs[j + m]
+        face[j] = face[j + m]
+        bary[j, 0] = bary[j + m, 0]
+        bary[j, 1] = bary[j + m, 1]
+        facing[j] = facing[j + m]
+        mixed[j] = mixed[j + m]
+    for j in range(n - m, n):
+        zs[j] = np.inf
+        face[j] = -1
+    return n - m
+
+
+@nb.njit(cache=True)
+def _fill_thinnest_gap(zs, face, bary, facing, mixed, n):
+    """Remove o vão de ar mais fino, o par (saída, próxima entrada) mais próximo, juntando as
+    duas fatias de sólido. Os demais hits mantêm a paridade dentro/fora: só se preenche ar,
+    nunca se apaga sólido (os outros dois eixos ainda podem rejeitar o ar preenchido, mas nada
+    traz de volta uma fatia apagada). Devolve o novo tamanho (n se não há vão, n < 3)."""
+    best = -1
+    for i in range(1, n - 1, 2):
+        if best < 0 or zs[i + 1] - zs[i] < zs[best + 1] - zs[best]:
+            best = i
+    if best < 0:
+        return n
+    return _remove(zs, face, bary, facing, mixed, n, best, 2)

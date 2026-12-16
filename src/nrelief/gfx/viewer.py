@@ -51,20 +51,6 @@ class DragState:
     last_pos: tuple[float, float] = (0.0, 0.0)
 
 
-def _box_vertices(lo, hi) -> np.ndarray:
-    """36 vertices (12 triangles, CCW from outside) of box [lo, hi], layout pos(3) nrm(3) uv(2)."""
-    c = np.array(
-        [[hi[a] if (i >> a) & 1 else lo[a] for a in range(3)] for i in range(8)], dtype=np.float32
-    )
-    quads = [
-        (0, 4, 6, 2), (1, 3, 7, 5),
-        (0, 1, 5, 4), (2, 6, 7, 3),
-        (0, 2, 3, 1), (4, 5, 7, 6),
-    ]
-    idx = [i for a, b, cc, d in quads for i in (a, b, cc, a, cc, d)]
-    return np.ascontiguousarray(np.hstack([c[idx], np.zeros((36, 5), np.float32)]))
-
-
 class Viewer(spy.AppWindow):
     def __init__(
         self,
@@ -103,8 +89,12 @@ class Viewer(spy.AppWindow):
         )
 
         mesh = Mesh(obj_path)
-        relief_data = relief_data or bake(mesh=mesh, max_hits=RELIEF_HITS, resolution=RELIEF_RESOLUTION)
-        self._depth_maps, self._color_maps, self._normal_maps = create_relief_textures(device, relief_data)
+        relief_data = relief_data or bake(
+            mesh=mesh, max_hits=RELIEF_HITS, resolution=RELIEF_RESOLUTION
+        )
+        self._depth_maps, self._color_maps, self._normal_maps = create_relief_textures(
+            device, relief_data
+        )
 
         self._model_mat = spy.float4x4.identity()
         self._model_inv_mat = sm.inverse(self._model_mat)
@@ -121,7 +111,8 @@ class Viewer(spy.AppWindow):
             raise ValueError(f"{obj_path}: mesh has no albedo (color) texture")
         self._color_tex = device.create_texture(
             format=spy.Format.rgba8_unorm_srgb,
-            width=mesh.albedo.shape[1], height=mesh.albedo.shape[0],
+            width=mesh.albedo.shape[1],
+            height=mesh.albedo.shape[0],
             usage=spy.TextureUsage.shader_resource,
             data=mesh.albedo,
         )
@@ -137,9 +128,27 @@ class Viewer(spy.AppWindow):
 
         input_layout = device.create_input_layout(
             input_elements=[
-                {"semantic_name": "POSITION", "semantic_index": 0, "format": spy.Format.rgb32_float, "offset": 0,  "buffer_slot_index": 0},
-                {"semantic_name": "NORMAL",   "semantic_index": 0, "format": spy.Format.rgb32_float, "offset": 12, "buffer_slot_index": 0},
-                {"semantic_name": "TEXCOORD", "semantic_index": 0, "format": spy.Format.rg32_float,  "offset": 24, "buffer_slot_index": 0},
+                {
+                    "semantic_name": "POSITION",
+                    "semantic_index": 0,
+                    "format": spy.Format.rgb32_float,
+                    "offset": 0,
+                    "buffer_slot_index": 0,
+                },
+                {
+                    "semantic_name": "NORMAL",
+                    "semantic_index": 0,
+                    "format": spy.Format.rgb32_float,
+                    "offset": 12,
+                    "buffer_slot_index": 0,
+                },
+                {
+                    "semantic_name": "TEXCOORD",
+                    "semantic_index": 0,
+                    "format": spy.Format.rg32_float,
+                    "offset": 24,
+                    "buffer_slot_index": 0,
+                },
             ],
             vertex_streams=[{"stride": 32, "slot_class": spy.InputSlotClass.per_vertex}],
         )
@@ -175,7 +184,8 @@ class Viewer(spy.AppWindow):
         )
         self.depth_stencil_tex = device.create_texture(
             format=DEPTH_STENCIL_FORMAT,
-            width=INITIAL_WIDTH, height=INITIAL_HEIGHT,
+            width=INITIAL_WIDTH,
+            height=INITIAL_HEIGHT,
             usage=spy.TextureUsage.depth_stencil,
         )
         # Two timestamps (before/after the render pass) per frame, in a ring of GPU_TIMER_FRAMES.
@@ -196,15 +206,21 @@ class Viewer(spy.AppWindow):
             case RenderMode.STANDARD:
                 pipeline, vbuf, count = self._pipeline, self._vbuf, self._vertex_count
             case RenderMode.RELIEF:
-                pipeline, vbuf, count = self._relief_pipeline, self._box_vbuf, self._box_vertex_count
+                pipeline, vbuf, count = (
+                    self._relief_pipeline,
+                    self._box_vbuf,
+                    self._box_vertex_count,
+                )
 
         render_pass = {
-            "color_attachments": [{
-                "load_op": spy.LoadOp.clear,
-                "store_op": spy.StoreOp.store,
-                "clear_value": [0.5, 0.5, 1.0, 1.0],
-                "view": color_tex.create_view({}),
-            }],
+            "color_attachments": [
+                {
+                    "load_op": spy.LoadOp.clear,
+                    "store_op": spy.StoreOp.store,
+                    "clear_value": [0.5, 0.5, 1.0, 1.0],
+                    "view": color_tex.create_view({}),
+                }
+            ],
             "depth_stencil_attachment": {
                 "depth_clear_value": 1.0,
                 "depth_load_op": spy.LoadOp.clear,
@@ -230,11 +246,13 @@ class Viewer(spy.AppWindow):
             cursor.profileStage = PROFILE_FULL
             cursor.profileCounters = 0
             cursor.stats = self._stats
-            rp.set_render_state({
-                "vertex_buffers": [{"buffer": vbuf}],
-                "viewports": [spy.Viewport.from_size(w, h)],
-                "scissor_rects": [spy.ScissorRect.from_size(w, h)],
-            })
+            rp.set_render_state(
+                {
+                    "vertex_buffers": [{"buffer": vbuf}],
+                    "viewports": [spy.Viewport.from_size(w, h)],
+                    "scissor_rects": [spy.ScissorRect.from_size(w, h)],
+                }
+            )
             rp.draw({"vertex_count": count})
         encoder.write_timestamp(self._gpu_timer, slot + 1)
         self._frame_index += 1
@@ -261,7 +279,8 @@ class Viewer(spy.AppWindow):
     def on_resize(self, width, height):
         self.depth_stencil_tex = self.device.create_texture(
             format=DEPTH_STENCIL_FORMAT,
-            width=width, height=height,
+            width=width,
+            height=height,
             usage=spy.TextureUsage.depth_stencil,
         )
 
@@ -293,3 +312,20 @@ class Viewer(spy.AppWindow):
         self._frame_time = 0.0
         self._gpu_time = 0.0
         self._gpu_timer_start = self._frame_index
+
+
+def _box_vertices(lo, hi) -> np.ndarray:
+    """36 vertices (12 triangles, CCW from outside) of box [lo, hi], layout pos(3) nrm(3) uv(2)."""
+    c = np.array(
+        [[hi[a] if (i >> a) & 1 else lo[a] for a in range(3)] for i in range(8)], dtype=np.float32
+    )
+    quads = [
+        (0, 4, 6, 2),
+        (1, 3, 7, 5),
+        (0, 1, 5, 4),
+        (2, 6, 7, 3),
+        (0, 2, 3, 1),
+        (4, 5, 7, 6),
+    ]
+    idx = [i for a, b, cc, d in quads for i in (a, b, cc, a, cc, d)]
+    return np.ascontiguousarray(np.hstack([c[idx], np.zeros((36, 5), np.float32)]))
